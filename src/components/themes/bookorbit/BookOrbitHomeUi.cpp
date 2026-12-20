@@ -2,6 +2,9 @@
 
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
+#include <HalClock.h>
+#include <HalGPIO.h>
+#include <HalPowerManager.h>
 #include <I18n.h>
 #include <Logging.h>
 
@@ -17,33 +20,19 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/bookOrbitHomeIcons.h"
+#include "components/themes/OrbitTheme.h"
 #include "components/themes/bookorbit/widgets/BookOrbitHomeWidget.h"
 #include "components/themes/bookorbit/widgets/BookOrbitHomeWidgetRegistry.h"
 #include "fontIds.h"
 
 namespace {
 using BookOrbitHomeLayout::kMargin;
-using BookOrbitHomeLayout::kRingWidth;
 using BookOrbitHomePages::Widget;
-
-constexpr int kTopBarHeight = 22;
 
 const char* greeting(const ReadingStatsDateTime& now) {
   if (now.hour >= 5 && now.hour < 12) return tr(STR_HOME_GOOD_MORNING);
   if (now.hour >= 12 && now.hour < 18) return tr(STR_HOME_GOOD_AFTERNOON);
   return tr(STR_HOME_GOOD_EVENING);
-}
-
-void drawDottedFrame(const GfxRenderer& renderer, const Rect& rect) {
-  constexpr int kDot = 4;
-  for (int x = rect.x + 2; x < rect.x + rect.width - 2; x += kDot) {
-    renderer.drawPixel(x, rect.y);
-    renderer.drawPixel(x, rect.y + rect.height - 1);
-  }
-  for (int y = rect.y + 2; y < rect.y + rect.height - 2; y += kDot) {
-    renderer.drawPixel(rect.x, y);
-    renderer.drawPixel(rect.x + rect.width - 1, y);
-  }
 }
 
 // Room for " 9" after the name, cut on a character boundary as the store cuts names.
@@ -665,17 +654,27 @@ void BookOrbitHomeUi::registerTouchTargets() const {
 void BookOrbitHomeUi::drawRing(const int stopIndex, const bool state) const {
   const Stop* stop = stops.stopAt(stopIndex);
   if (stop == nullptr || !showRing) return;
-  const int outset = stop->ringOutset;
-  renderer.drawRoundedRect(stop->x - outset, stop->y - outset, stop->width + 2 * outset, stop->height + 2 * outset,
-                           kRingWidth, stop->radius + outset, state);
+  OrbitTheme::drawFocusRing(renderer, Rect{stop->x, stop->y, stop->width, stop->height}, stop->radius, stop->ringOutset,
+                            state);
 }
 
 void BookOrbitHomeUi::drawTopBar() const {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  GUI.drawHeader(
-      renderer,
-      Rect{0, metrics.topPadding, renderer.getScreenWidth(), kTopBarHeight + UITheme::getTopStatusBarInset(renderer)},
-      nullptr);
+  static_assert(OrbitTheme::kTopBarTitleRowTop == BookOrbitHomeLayout::kTitleRowTop,
+                "OrbitTheme status bar anchor must match BookOrbitHomeLayout::kTitleRowTop");
+  const int titleY = BookOrbitHomeLayout::kTitleRowTop + UITheme::getTopStatusBarInset(renderer);
+  renderer.fillRect(0, 0, renderer.getScreenWidth(), titleY, false);
+
+  OrbitTheme::StatusClusterSpec status;
+  status.showBatteryIcon = true;
+  status.showBatteryPercent = true;
+  status.batteryPercent = static_cast<uint8_t>(std::min<uint16_t>(powerManager.getBatteryPercentage(), 100));
+  status.batteryCharging = gpio.isUsbConnected();
+  status.showClock = halClock.canDisplayTime();
+  status.utcOffsetQ = SETTINGS.clockUtcOffsetQ;
+  status.use12Hour = SETTINGS.clockFormat == 1;
+
+  OrbitTheme::drawStatusCluster(renderer, OrbitTheme::statusBarRightX(renderer), OrbitTheme::statusBarCenterY(renderer),
+                                status);
 }
 
 void BookOrbitHomeUi::drawNavigation(const int page) const {
@@ -765,7 +764,7 @@ void BookOrbitHomeUi::paintPage(const int page) {
 // A slot left to fill: its size in cells and a plus, in a dotted frame.
 void BookOrbitHomeUi::drawEmptySlot(const BookOrbitHomeTile& tile) const {
   const Rect& rect = tile.rect;
-  drawDottedFrame(renderer, rect);
+  OrbitTheme::drawDottedFrame(renderer, rect);
   char size[8];
   BookOrbitHomeText::formatTileSize(tile.columns, tile.rows, size, sizeof(size));
   constexpr const char* kPlus = "+";
@@ -782,7 +781,7 @@ void BookOrbitHomeUi::drawDraft() const {
   for (int row = 0; row < BookOrbitHomePages::kRows; row++) {
     for (int column = 0; column < BookOrbitHomePages::kColumns; column++) {
       if (BookOrbitHomePages::tileAt(draft, column, row) < 0) {
-        drawDottedFrame(renderer, BookOrbitHomeLayout::cell(layout, column, row));
+        OrbitTheme::drawDottedFrame(renderer, BookOrbitHomeLayout::cell(layout, column, row));
       }
     }
   }
