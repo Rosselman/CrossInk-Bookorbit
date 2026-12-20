@@ -3,6 +3,9 @@
 #include <CrossInkHalFrontlight.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <HalClock.h>
+#include <HalGPIO.h>
+#include <HalPowerManager.h>
 #include <I18n.h>
 #include <Memory.h>
 
@@ -28,6 +31,7 @@
 #include "components/icons/readingStatsIcons.h"
 #include "components/icons/tablerIcons.h"
 #include "components/icons/touchscreenStateIcons.h"
+#include "components/themes/OrbitTheme.h"
 #include "util/ReaderBookProgress.h"
 
 namespace fui = freeink::ui;
@@ -46,6 +50,50 @@ constexpr int HEADER_ICON_SIZE = 24;
 constexpr int HEADER_BUTTON_WIDTH = 64;
 constexpr int HEADER_CONTENT_BOTTOM_GAP = 8;
 constexpr int ACTION_BAR_HEIGHT = 58;
+constexpr int ORBIT_SIDE_PAD = 14;
+constexpr int ORBIT_HOME_PILL_W = 44;
+constexpr int ORBIT_HOME_PILL_H = 34;
+constexpr int ORBIT_BULB_PILL_W = 56;
+constexpr int ORBIT_BULB_PILL_H = 32;
+constexpr int ORBIT_STEP_PILL_W = 38;
+constexpr int ORBIT_STEP_PILL_H = 34;
+constexpr int ORBIT_ACTION_CARD_H = 46;
+constexpr int ORBIT_SUMMARY_BAR_GAP = 12;
+constexpr int ORBIT_SUMMARY_BAR_H = 10;
+
+void drawOrbitSummaryProgressRow(const GfxRenderer& renderer, const int rowX, const int rowY, const int availW,
+                                 const int textFontId, const int textLineH, const char* text, const int progressPct) {
+  const int rowH = std::max(textLineH, ORBIT_SUMMARY_BAR_H);
+  const int rowRight = rowX + availW;
+  const int minBarW = (renderer.getScreenWidth() > renderer.getScreenHeight()) ? 160 : 112;
+  const int maxTextW = std::max(60, availW - ORBIT_SUMMARY_BAR_GAP - minBarW);
+  const int rawTextW = renderer.getTextWidth(textFontId, text);
+  OrbitTheme::drawFittedText(renderer, textFontId, rowX, rowY + (rowH - textLineH) / 2, text, maxTextW, false, true);
+  const int drawnTextW = std::min(rawTextW, maxTextW);
+  const int barX = rowX + drawnTextW + ORBIT_SUMMARY_BAR_GAP;
+  const int barW = std::min(std::max(minBarW, rowRight - barX), std::max(0, rowRight - barX));
+  if (barW > 2) {
+    OrbitTheme::drawProgressBar(renderer, barX, rowY + (rowH - ORBIT_SUMMARY_BAR_H) / 2, barW, ORBIT_SUMMARY_BAR_H,
+                                static_cast<float>(progressPct) / 100.0f, true);
+  }
+}
+
+fui::Rect toFuiRect(const Rect& rect) {
+  return fui::Rect{static_cast<int16_t>(rect.x), static_cast<int16_t>(rect.y), static_cast<int16_t>(rect.width),
+                   static_cast<int16_t>(rect.height)};
+}
+
+OrbitTheme::StatusClusterSpec buildOrbitStatusSpec() {
+  OrbitTheme::StatusClusterSpec status;
+  status.showBatteryIcon = true;
+  status.showBatteryPercent = true;
+  status.batteryPercent = static_cast<uint8_t>(std::min<uint16_t>(powerManager.getBatteryPercentage(), 100));
+  status.batteryCharging = gpio.isUsbConnected();
+  status.showClock = halClock.canDisplayTime();
+  status.utcOffsetQ = SETTINGS.clockUtcOffsetQ;
+  status.use12Hour = SETTINGS.clockFormat == 1;
+  return status;
+}
 
 uint8_t percentFromPermille(const int16_t permille) {
   int value = (static_cast<int>(permille) * 100 + 500) / 1000;
@@ -370,6 +418,19 @@ void FrontlightPanelActivity::loop() {
     }
   }
 
+  if (OrbitTheme::isActive()) {
+    MappedInputManager::SwipeDir dir = MappedInputManager::SwipeDir::None;
+    int sx = 0;
+    int sy = 0;
+    int ex = 0;
+    int ey = 0;
+    if (mappedInput.wasSwipeWithPoints(dir, sx, sy, ex, ey) && dir == MappedInputManager::SwipeDir::Up &&
+        sy <= panelBottom) {
+      close();
+      return;
+    }
+  }
+
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     close();
     return;
@@ -388,11 +449,83 @@ void FrontlightPanelActivity::loop() {
 }
 
 Rect FrontlightPanelActivity::homeButtonRect() const {
+  if (OrbitTheme::isActive()) return orbitHomeRect;
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
   return Rect{header.x + header.width - HEADER_BUTTON_WIDTH, header.y, HEADER_BUTTON_WIDTH, header.height};
 }
 
+int FrontlightPanelActivity::computeOrbitPanelBottom() {
+  int topInset = 0;
+  int rightInset = 0;
+  int bottomInset = 0;
+  int leftInset = 0;
+  renderer.getOrientedViewableTRBL(&topInset, &rightInset, &bottomInset, &leftInset);
+  const int screenW = renderer.getScreenWidth();
+  const int screenH = renderer.getScreenHeight();
+  const bool portrait = screenW < screenH;
+  const int maxBottom = screenH - bottomInset;
+
+  const int headerH = portrait ? 44 : 40;
+  const int ui10Lh = renderer.getLineHeight(UI_10_FONT_ID);
+  const int ui12Lh = renderer.getLineHeight(UI_12_FONT_ID);
+  const int smallLh = renderer.getLineHeight(SMALL_FONT_ID);
+  const int chapterLh = renderer.getLineHeight(renderer.filenameFontId(UI_10_FONT_ID));
+  const bool hasSummary = showsBookProgress();
+  showChapterLine = hasSummary && !context.bookDetails.chapter.empty();
+
+  const int actionCount = context.showReadingStatsAction ? 5 : 4;
+  const int actionRows = portrait ? (actionCount + 1) / 2 : 1;
+
+  int gap = portrait ? 8 : 6;
+  int topPad = portrait ? 6 : 4;
+  int cardPad = portrait ? 10 : 8;
+  int sliderRowH = portrait ? 40 : 38;
+  int actionH = ORBIT_ACTION_CARD_H;
+  const int minActionH = 40;
+
+  const auto summaryH = [&] {
+    if (!hasSummary) return 0;
+    const int chH = showChapterLine ? (chapterLh + 2) : 0;
+    return 4 + 1 + 4 + chH + std::max(smallLh, ORBIT_SUMMARY_BAR_H) + 4;
+  };
+  const auto cardH = [&] {
+    if (context.showReaderDetails) {
+      int h = cardPad * 2;
+      h += ui12Lh * static_cast<int>(readerTitleLines.size());
+      if (!readerTitleLines.empty()) h += 4;
+      if (!context.bookDetails.chapter.empty() || !context.bookDetails.author.empty()) {
+        h += ui10Lh + 4;
+      }
+      h += std::max(smallLh, ORBIT_SUMMARY_BAR_H);
+      return h;
+    }
+    const int warmthRows = Frontlight.hasColorTemperature() ? 1 : 0;
+    return cardPad * 2 + std::max(ORBIT_BULB_PILL_H, ui10Lh) + 4 + sliderRowH +
+           warmthRows * (gap + ui10Lh + 4 + sliderRowH);
+  };
+  const auto totalBottom = [&] {
+    const int gridH = actionRows * actionH + (actionRows - 1) * OrbitTheme::kGap;
+    return topInset + topPad + headerH + summaryH() + gap + cardH() + gap + gridH + gap +
+           OrbitTheme::kGrabberBandHeight;
+  };
+
+  while (totalBottom() > maxBottom && gap > 2) --gap;
+  while (totalBottom() > maxBottom && topPad > 2) --topPad;
+  while (totalBottom() > maxBottom && cardPad > 4) --cardPad;
+  while (totalBottom() > maxBottom && sliderRowH > 34) --sliderRowH;
+  while (totalBottom() > maxBottom && actionH > minActionH) --actionH;
+  if (totalBottom() > maxBottom && showChapterLine) {
+    showChapterLine = false;
+  }
+
+  panelSpaceLg = static_cast<int16_t>(gap);
+  panelSpaceSm = static_cast<int16_t>(topPad);
+  panelRowHeight = static_cast<int16_t>(sliderRowH);
+  return std::min(totalBottom(), maxBottom);
+}
+
 int FrontlightPanelActivity::computePanelBottom() {
+  if (OrbitTheme::isActive()) return computeOrbitPanelBottom();
   // Mirror buildPanelScreen's takeTop/spacer sequence so the frame, content
   // margin, and dismiss threshold land on the same edge.
   const auto tokens = uiThemeTokens(uiTarget);
@@ -492,7 +625,303 @@ void FrontlightPanelActivity::panelScreen(UiApp::ScreenType& screen, void* user)
   static_cast<FrontlightPanelActivity*>(user)->buildPanelScreen(screen);
 }
 
+void FrontlightPanelActivity::drawOrbitStepSlider(UiApp::ScreenType& screen, const Rect& row, const uint8_t value,
+                                                  const bool enabled, const fui::ActionId sliderAction,
+                                                  const fui::ActionId stepAction) {
+  const int stepY = row.y + (row.height - ORBIT_STEP_PILL_H) / 2;
+  const Rect minusRect{row.x, stepY, ORBIT_STEP_PILL_W, ORBIT_STEP_PILL_H};
+  const Rect plusRect{row.x + row.width - ORBIT_STEP_PILL_W, stepY, ORBIT_STEP_PILL_W, ORBIT_STEP_PILL_H};
+
+  OrbitTheme::drawPillButton(renderer, minusRect, "-", UI_10_FONT_ID, false, false, nullptr);
+  OrbitTheme::drawPillButton(renderer, plusRect, "+", UI_10_FONT_ID, false, false, nullptr);
+
+  const fui::Rect minusHit{static_cast<int16_t>(row.x), static_cast<int16_t>(row.y),
+                           static_cast<int16_t>(ORBIT_STEP_PILL_W), static_cast<int16_t>(row.height)};
+  const fui::Rect plusHit{static_cast<int16_t>(plusRect.x), static_cast<int16_t>(row.y),
+                          static_cast<int16_t>(ORBIT_STEP_PILL_W), static_cast<int16_t>(row.height)};
+  screen.frame().hit(minusHit, stepAction, -1, fui::InputTouch);
+  screen.frame().hit(plusHit, stepAction, +1, fui::InputTouch);
+
+  const int sliderX = minusRect.x + minusRect.width + OrbitTheme::kGap;
+  const int sliderW = std::max(1, plusRect.x - OrbitTheme::kGap - sliderX);
+  const Rect sliderRect{sliderX, row.y, sliderW, row.height};
+  OrbitTheme::drawSlider(renderer, sliderRect, value, 100, enabled);
+
+  const int16_t hitH = static_cast<int16_t>(std::max<int>(row.height, screen.theme().minTouchSize));
+  const int16_t hitY = static_cast<int16_t>(row.y + (row.height - hitH) / 2);
+  screen.frame().hit(fui::Rect{static_cast<int16_t>(sliderX), hitY, static_cast<int16_t>(sliderW), hitH}, sliderAction,
+                     0, fui::InputTouch | fui::InputDrag);
+}
+
+void FrontlightPanelActivity::drawOrbitQuickActions(UiApp::ScreenType& screen, const Rect& area) {
+#ifdef SIMULATOR
+  simulatorActionBarTop = area.y;
+#endif
+  int indices[5];
+  int count = 0;
+  if (context.showReadingStatsAction) indices[count++] = 0;
+  indices[count++] = 1;
+  indices[count++] = 2;
+  indices[count++] = 3;
+  indices[count++] = 4;
+
+  const bool portrait = renderer.getScreenWidth() < renderer.getScreenHeight();
+  const int cols = portrait ? 2 : count;
+  const int rows = portrait ? (count + 1) / 2 : 1;
+  const int tileH = std::max(1, (area.height - (rows - 1) * OrbitTheme::kGap) / rows);
+  const int ui10Lh = renderer.getLineHeight(UI_10_FONT_ID);
+  const bool showFocus = !mappedInput.hasTouch();
+
+  const auto iconFor = [&](const int actionIdx) -> const freeink::Icon& {
+    switch (actionIdx) {
+      case 0:
+        return icon_reading_stats_24;
+      case 1:
+        return icon_transfer_24;
+      case 2:
+        return icon_tabler_moon_filled_24;
+      case 3:
+        return icon_sliders_horizontal_24;
+      default:
+        return SETTINGS.disableReaderTouchscreen ? icon_device_tablet_off_24 : icon_device_tablet_24;
+    }
+  };
+  const auto labelFor = [](const int actionIdx) -> const char* {
+    switch (actionIdx) {
+      case 0:
+        return tr(STR_READING_STATS);
+      case 1:
+        return tr(STR_SYNC_AND_TRANSFER);
+      case 2:
+        return tr(STR_READER_DARK_MODE);
+      case 3:
+        return tr(STR_SETTINGS_TITLE);
+      default:
+        return tr(STR_DISABLE_TOUCHSCREEN);
+    }
+  };
+  const auto activeFor = [](const int actionIdx) -> bool {
+    if (actionIdx == 2) return SETTINGS.screenInverted != 0;
+    if (actionIdx == 4) return SETTINGS.disableReaderTouchscreen != 0;
+    return false;
+  };
+
+  for (int i = 0; i < count; ++i) {
+    const int actionIdx = indices[i];
+    int rx = area.x;
+    int ry = area.y;
+    int rw = area.width;
+    if (portrait) {
+      const int row = i / cols;
+      const int col = i % cols;
+      const bool spanFull = (count % 2 == 1) && (i == count - 1);
+      ry = area.y + row * (tileH + OrbitTheme::kGap);
+      if (!spanFull) {
+        const int colW = (area.width - OrbitTheme::kGap) / 2;
+        rx = area.x + col * (colW + OrbitTheme::kGap);
+        rw = col == 1 ? (area.x + area.width - rx) : colW;
+      }
+    } else {
+      const int colW = (area.width - (cols - 1) * OrbitTheme::kGap) / cols;
+      rx = area.x + i * (colW + OrbitTheme::kGap);
+      rw = (i == count - 1) ? (area.x + area.width - rx) : colW;
+    }
+
+    const Rect tileRect{rx, ry, rw, tileH};
+    const bool active = activeFor(actionIdx);
+    const freeink::Icon& icon = iconFor(actionIdx);
+    OrbitTheme::drawCard(renderer, tileRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, active);
+
+    const int iconX = tileRect.x + 12;
+    const int iconY = tileRect.y + (tileRect.height - icon.h) / 2;
+    drawLucideIcon(renderer, icon, iconX, iconY, !active);
+
+    const int textX = iconX + icon.w + 8;
+    const int maxTextW = std::max(0, tileRect.x + tileRect.width - 10 - textX);
+    const int textY = tileRect.y + (tileRect.height - ui10Lh) / 2;
+    OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, textX, textY, labelFor(actionIdx), maxTextW, active, !active);
+
+    if (showFocus && drawerState.selectedAction == actionIdx) {
+      OrbitTheme::drawFocusRing(renderer, tileRect, OrbitTheme::kTileRadius, 3, true);
+    }
+    screen.frame().hit(toFuiRect(tileRect), ACTION_QUICK, static_cast<int16_t>(actionIdx));
+  }
+}
+
+void FrontlightPanelActivity::buildOrbitPanelScreen(UiApp::ScreenType& screen) {
+  const OrbitTheme::SheetMetrics sheet = OrbitTheme::drawTopSheet(renderer, panelBottom);
+  const auto safe = screen.device().safeRect();
+  const int16_t outsideY = static_cast<int16_t>(sheet.sheetRect.y + sheet.sheetRect.height);
+  const int16_t outsideH = static_cast<int16_t>(safe.bottom() - outsideY);
+  if (outsideH > 0) {
+    screen.frame().hit(fui::Rect{safe.x, outsideY, safe.width, outsideH}, ACTION_DISMISS, 0, fui::InputTouch);
+  }
+  drawerHandleRect = toFuiRect(sheet.grabberHitRect);
+  screen.frame().hit(drawerHandleRect, ACTION_DISMISS, 0, fui::InputTouch);
+
+  const int innerX = sheet.contentRect.x + ORBIT_SIDE_PAD;
+  const int innerW = std::max(0, sheet.contentRect.width - 2 * ORBIT_SIDE_PAD);
+  const bool portrait = renderer.getScreenWidth() < renderer.getScreenHeight();
+  const int gap = panelSpaceLg;
+  const int topPad = panelSpaceSm;
+  const int headerH = portrait ? 44 : 40;
+  const int sliderRowH = panelRowHeight;
+  const int ui10Lh = renderer.getLineHeight(UI_10_FONT_ID);
+  const int ui12Lh = renderer.getLineHeight(UI_12_FONT_ID);
+  const int smallLh = renderer.getLineHeight(SMALL_FONT_ID);
+
+  int y = sheet.contentRect.y + topPad;
+
+  // Header row: Home pill + title (reader) or bold Frontlight title on left;
+  // BookOrbit graphic status cluster ([BatteryBar] pct% HH:MM) on right.
+  const int statusLeftX =
+      OrbitTheme::drawStatusCluster(renderer, innerX + innerW, y + headerH / 2, buildOrbitStatusSpec());
+  const int leftRightEdge = statusLeftX - OrbitTheme::kGap;
+
+  if (context.activeReaderBook) {
+    orbitHomeRect = Rect{innerX, y, ORBIT_HOME_PILL_W, headerH};
+    const Rect pillRect{innerX, y + (headerH - ORBIT_HOME_PILL_H) / 2, ORBIT_HOME_PILL_W, ORBIT_HOME_PILL_H};
+    OrbitTheme::drawPillButton(renderer, pillRect, nullptr, UI_10_FONT_ID, false, false, &icon_home_24);
+
+    const int titleX = innerX + ORBIT_HOME_PILL_W + 10;
+    const int titleW = std::max(0, leftRightEdge - titleX);
+    if (!context.bookTitle.empty() && titleW > 0) {
+      const int titleFontId = renderer.filenameFontId(UI_10_FONT_ID);
+      const int titleY = y + (headerH - renderer.getLineHeight(titleFontId)) / 2;
+      OrbitTheme::drawFittedText(renderer, titleFontId, titleX, titleY, context.bookTitle.c_str(), titleW, true, true);
+    }
+  } else {
+    orbitHomeRect = Rect{0, 0, 0, 0};
+    char date[32] = {};
+    const char* title = context.showReaderDetails ? "" : tr(STR_FRONTLIGHT);
+    int titleFontId = UI_12_FONT_ID;
+    if (context.showReaderDetails && formatHeaderDateText(date, sizeof(date))) {
+      title = date;
+      titleFontId = UI_10_FONT_ID;
+    }
+    const int titleW = std::max(0, leftRightEdge - innerX);
+    const int titleY = y + (headerH - renderer.getLineHeight(titleFontId)) / 2;
+    OrbitTheme::drawFittedText(renderer, titleFontId, innerX, titleY, title, titleW, true, true);
+  }
+  y += headerH;
+
+  // Compact reader summary below header when in an active frontlit book.
+  if (showsBookProgress()) {
+    y += 4;
+    renderer.fillRect(innerX, y, innerW, 1, true);
+    y += 4;
+    if (showChapterLine && !context.bookDetails.chapter.empty()) {
+      const int chapterFontId = renderer.filenameFontId(UI_10_FONT_ID);
+      OrbitTheme::drawFittedText(renderer, chapterFontId, innerX, y, context.bookDetails.chapter.c_str(), innerW, false,
+                                 true);
+      y += renderer.getLineHeight(chapterFontId) + 2;
+    }
+    char progress[96];
+    formatReaderBookProgress(progress, sizeof(progress), context.bookDetails.chapterPage,
+                             context.bookDetails.chapterPageCount, context.bookDetails.chapterPageCountEstimated,
+                             context.bookDetails.progressPercent);
+    const int rowH = std::max(smallLh, ORBIT_SUMMARY_BAR_H);
+    drawOrbitSummaryProgressRow(renderer, innerX, y, innerW, SMALL_FONT_ID, smallLh, progress,
+                                context.bookDetails.progressPercent);
+    y += rowH + 4;
+  }
+
+  y += gap;
+
+  // Main card: either Sticky reader details or frontlight sliders + bulb pill.
+  const int cardPad = std::max(4, portrait ? std::min(10, gap + 2) : std::min(8, gap + 2));
+  const int cardInnerX = innerX + OrbitTheme::kPad;
+  const int cardInnerW = std::max(0, innerW - 2 * OrbitTheme::kPad);
+
+  if (context.showReaderDetails) {
+    int cardH = cardPad * 2 + ui12Lh * static_cast<int>(readerTitleLines.size());
+    if (!readerTitleLines.empty()) cardH += 4;
+    const char* subtitle =
+        !context.bookDetails.chapter.empty() ? context.bookDetails.chapter.c_str() : context.bookDetails.author.c_str();
+    if (subtitle[0] != '\0') cardH += ui10Lh + 4;
+    cardH += std::max(smallLh, ORBIT_SUMMARY_BAR_H);
+
+    const Rect cardRect{innerX, y, innerW, cardH};
+    OrbitTheme::drawCard(renderer, cardRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+    int cy = y + cardPad;
+    const int titleFontId = renderer.filenameFontId(UI_12_FONT_ID);
+    const int subtitleFontId = renderer.filenameFontId(UI_10_FONT_ID);
+    for (const std::string& line : readerTitleLines) {
+      OrbitTheme::drawFittedText(renderer, titleFontId, cardInnerX, cy, line.c_str(), cardInnerW, true, true);
+      cy += ui12Lh;
+    }
+    if (!readerTitleLines.empty()) cy += 4;
+    if (subtitle[0] != '\0') {
+      OrbitTheme::drawFittedText(renderer, subtitleFontId, cardInnerX, cy, subtitle, cardInnerW, false, true);
+      cy += ui10Lh + 4;
+    }
+    char progress[48];
+    std::snprintf(progress, sizeof(progress), "%d%% %s", context.bookDetails.progressPercent, tr(STR_COMPLETE));
+    drawOrbitSummaryProgressRow(renderer, cardInnerX, cy, cardInnerW, SMALL_FONT_ID, smallLh, progress,
+                                context.bookDetails.progressPercent);
+    y += cardH;
+  } else {
+    const int warmthRows = Frontlight.hasColorTemperature() ? 1 : 0;
+    const int headerRowH = std::max(ORBIT_BULB_PILL_H, ui10Lh);
+    const int cardH = cardPad * 2 + headerRowH + 4 + sliderRowH + warmthRows * (gap + ui10Lh + 4 + sliderRowH);
+    const Rect cardRect{innerX, y, innerW, cardH};
+    OrbitTheme::drawCard(renderer, cardRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+
+    int cy = y + cardPad;
+    char line[48];
+    const bool lightOn = Frontlight.isOn();
+
+    snprintf(line, sizeof(line), "%s  %u%%", tr(STR_BRIGHTNESS), static_cast<unsigned>(brightness));
+    OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, cardInnerX, cy + (headerRowH - ui10Lh) / 2, line,
+                               std::max(0, cardInnerW - ORBIT_BULB_PILL_W - OrbitTheme::kGap), true, true);
+
+    const Rect bulbRect{cardInnerX + cardInnerW - ORBIT_BULB_PILL_W, cy + (headerRowH - ORBIT_BULB_PILL_H) / 2,
+                        ORBIT_BULB_PILL_W, ORBIT_BULB_PILL_H};
+    OrbitTheme::drawPillButton(renderer, bulbRect, nullptr, UI_10_FONT_ID, lightOn, false,
+                               lightOn ? &icon_lightbulb_28 : &icon_lightbulb_off_28);
+    // Keep at least 2 px clearance above the brightness slider/+ row below.
+    const int16_t maxToggleBottom = static_cast<int16_t>(cy + headerRowH + 2);
+    const int16_t toggleHitH = static_cast<int16_t>(
+        std::min<int>(std::max<int>(headerRowH + cardPad + 2, 44), maxToggleBottom - (cy - cardPad)));
+    const int16_t toggleHitY = static_cast<int16_t>(maxToggleBottom - toggleHitH);
+    screen.frame().hit(fui::Rect{static_cast<int16_t>(bulbRect.x - 10), toggleHitY,
+                                 static_cast<int16_t>(ORBIT_BULB_PILL_W + 10 + OrbitTheme::kPad), toggleHitH},
+                       ACTION_TOGGLE);
+    cy += headerRowH + 4;
+
+    drawOrbitStepSlider(screen, Rect{cardInnerX, cy, cardInnerW, sliderRowH}, brightness, lightOn, ACTION_BRIGHTNESS,
+                        ACTION_BRIGHTNESS_STEP);
+    cy += sliderRowH;
+
+    if (warmthRows > 0) {
+      cy += gap;
+      snprintf(line, sizeof(line), "%s  %u%%", tr(STR_WARMTH), static_cast<unsigned>(warmth));
+      OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, cardInnerX, cy, line, cardInnerW, true, true);
+      cy += ui10Lh + 4;
+      drawOrbitStepSlider(screen, Rect{cardInnerX, cy, cardInnerW, sliderRowH}, warmth, true, ACTION_WARMTH,
+                          ACTION_WARMTH_STEP);
+    }
+    y += cardH;
+  }
+
+#ifdef SIMULATOR
+  simulatorContentBottom = y;
+#endif
+  y += gap;
+
+  const int actionCount = context.showReadingStatsAction ? 5 : 4;
+  const int actionRows = portrait ? (actionCount + 1) / 2 : 1;
+  const int availableGridH = std::max(1, sheet.contentRect.y + sheet.contentRect.height - gap - y);
+  const int targetGridH = actionRows * ORBIT_ACTION_CARD_H + (actionRows - 1) * OrbitTheme::kGap;
+  const int gridH = std::min(availableGridH, targetGridH);
+  drawOrbitQuickActions(screen, Rect{innerX, y, innerW, gridH});
+}
+
 void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
+  if (OrbitTheme::isActive()) {
+    buildOrbitPanelScreen(screen);
+    return;
+  }
   const auto& theme = screen.theme();
   const fui::SheetProps sheet = frontlightSheetProps();
   const auto safe = screen.device().safeRect();
@@ -584,6 +1013,7 @@ void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
 }
 
 void FrontlightPanelActivity::drawHeader() {
+  if (OrbitTheme::isActive()) return;
   const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
 
   char date[32] = {};
@@ -645,7 +1075,7 @@ int FrontlightPanelActivity::bookSummaryHeight() const {
 }
 
 void FrontlightPanelActivity::drawBookProgress() {
-  if (!showsBookProgress()) return;
+  if (OrbitTheme::isActive() || !showsBookProgress()) return;
   const int y = TouchHeaderBackButton::contentTop(renderer, mappedInput);
   char progress[96];
   formatReaderBookProgress(progress, sizeof(progress), context.bookDetails.chapterPage,

@@ -50,6 +50,7 @@ class FrontlightPanelActivity final : public Activity {
   int16_t panelSpaceSm = 0;
   int16_t panelSpaceLg = 0;
   freeink::ui::Rect drawerHandleRect{};
+  Rect orbitHomeRect{0, 0, 0, 0};
   std::vector<std::string> readerTitleLines;
   // Cleared by computePanelBottom() when the chapter line cannot fit beside
   // the controls (e.g. landscape at Large scale).
@@ -71,6 +72,11 @@ class FrontlightPanelActivity final : public Activity {
   // sliders + toggle). Same layout math as buildPanelScreen so the frame,
   // content margin, and dismiss threshold all agree.
   int computePanelBottom();
+  int computeOrbitPanelBottom();
+  void buildOrbitPanelScreen(UiApp::ScreenType& screen);
+  void drawOrbitStepSlider(UiApp::ScreenType& screen, const Rect& row, uint8_t value, bool enabled,
+                           freeink::ui::ActionId sliderAction, freeink::ui::ActionId stepAction);
+  void drawOrbitQuickActions(UiApp::ScreenType& screen, const Rect& area);
   void prepareReaderDetailsLayout();
   void drawReaderDetails(freeink::ui::Screen<20>& screen);
   void adjustBrightness(int delta);
@@ -104,6 +110,7 @@ class FrontlightPanelActivity final : public Activity {
   // From an active reader, the Home control returns to the library; elsewhere
   // it dismisses the overlay back to the current screen.
   bool handleHomeGesture() override;
+  bool blocksGlobalInput() const override { return optionPopup.isActive(); }
   bool requiresFreshBackdrop() const override { return true; }
 #ifdef SIMULATOR
   freeink::ui::Rect simulatorQuickActionRect(int index) const;
