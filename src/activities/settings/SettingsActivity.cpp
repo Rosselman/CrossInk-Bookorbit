@@ -62,6 +62,7 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/frontlightHeaderIcons.h"
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 #include "util/DictionaryRegistry.h"
 #include "util/FrontlightSchedule.h"
@@ -1927,16 +1928,36 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
       row.valueText = screen.theme().bodyText;
       row.sidePadding = static_cast<int16_t>(metrics.listSidePadding);
       row.state = showSettingSelection && selectedSettingIndex == i + 1 ? fui::StateSelected : fui::StateNormal;
+      if (OrbitTheme::isActive()) {
+        row.styles = screen.theme().listRow;
+        row.radius = OrbitTheme::kTileRadius;
+      }
       if (setting.type == SettingType::TOGGLE && setting.valuePtr != nullptr) {
         fui::ToggleRowProps toggle;
         toggle.row = row;
         toggle.checked = SETTINGS.*(setting.valuePtr);
         toggle.toggleAction = ACTION_ROW;
         toggle.toggleValue = static_cast<int16_t>(i);
+        if (OrbitTheme::isActive()) {
+          toggle.toggleWidth = 42;
+          toggle.toggleHeight = 22;
+          toggle.radius = 11;
+          toggle.knobRadius = 8;
+          toggle.knobInset = 4;
+        }
         screen.toggleRow(toggle);
       } else {
         const std::string value = settingValueText(setting);
-        row.value = value.c_str();
+        char fittedBuf[128];
+        if (OrbitTheme::isActive() && !value.empty()) {
+          const int contentW = std::max(1, screen.body().width - 2 * metrics.listSidePadding - 18);
+          const int labelW = renderer.getTextWidth(uiScaleSpec().bodyFontId, row.label);
+          const int maxValW = std::max(contentW / 3, contentW - std::min(labelW, contentW * 55 / 100));
+          row.value = OrbitTheme::fitText(renderer, uiScaleSpec().bodyFontId, value.c_str(), maxValW, fittedBuf,
+                                          sizeof(fittedBuf));
+        } else {
+          row.value = value.c_str();
+        }
         screen.settingRow(row);
       }
     }
@@ -1980,11 +2001,32 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
   // down in the list, the band is plain and the active tab keeps a gray box
   // with an underline. The 1px rule under the band is always there.
   const bool tabsFocused = selectedSettingIndex == 0;
-  const bool borderedTabs = metrics.tabBarAppearance == ThemeTabBarAppearance::BorderedText;
+  const bool orbitTabs = OrbitTheme::isActive();
+  const bool borderedTabs = !orbitTabs && metrics.tabBarAppearance == ThemeTabBarAppearance::BorderedText;
+  const ThemeTabBarAppearance effectiveTabAppearance =
+      orbitTabs ? ThemeTabBarAppearance::Pill : metrics.tabBarAppearance;
   const bool roundedRaffTabs = SETTINGS.uiTheme == CrossPointSettings::UI_THEME::ROUNDEDRAFF;
   tabProps.divider = true;
   fui::StyleSet tabStyles;
-  if (roundedRaffTabs) {
+  if (orbitTabs) {
+    tabStyles.explicitlySet = true;
+    tabStyles.normal.foreground = fui::Paint::solid(fui::Color::Black);
+    tabStyles.normal.radius = OrbitTheme::kTileRadius;
+    if (tabsFocused) {
+      tabStyles.selected.background = fui::Paint::solid(fui::Color::Black);
+      tabStyles.selected.foreground = fui::Paint::solid(fui::Color::White);
+      tabStyles.selected.radius = OrbitTheme::kTileRadius;
+    } else {
+      tabStyles.selected.background = fui::Paint::solid(fui::Color::White);
+      tabStyles.selected.foreground = fui::Paint::solid(fui::Color::Black);
+      tabStyles.selected.border = fui::Paint::solid(fui::Color::Black);
+      tabStyles.selected.borderWidth = 2;
+      tabStyles.selected.radius = OrbitTheme::kTileRadius;
+    }
+    tabStyles.focused = tabStyles.selected;
+    tabStyles.active = tabStyles.selected;
+    tabProps.tabStyles = tabStyles;
+  } else if (roundedRaffTabs) {
     // RoundedRaff's tabs have always sat on white, with the selected pill
     // turning dark gray after focus moves into the settings list.
     tabStyles.explicitlySet = true;
@@ -2030,10 +2072,10 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
       fui::TabBarProps railProps = tabProps;
       railProps.tabs = &tabs[i];
       railProps.count = 1;
-      if (!roundedRaffTabs && !borderedTabs && tabsFocused) {
+      if (!orbitTabs && !roundedRaffTabs && !borderedTabs && tabsFocused) {
         screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
       }
-      drawUiTabBar(screen, railProps, tabRect, metrics.tabBarAppearance);
+      drawUiTabBar(screen, railProps, tabRect, effectiveTabAppearance);
       tabY = static_cast<int16_t>(tabY + tabHeight);
     }
     screen.target().fill(fui::Rect{static_cast<int16_t>(body.x + railWidth - 1), body.y, 1, body.height},
@@ -2043,10 +2085,10 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
 #endif
   {
     const fui::Rect tabRect = screen.takeTop(tabBand);
-    if (!roundedRaffTabs && !borderedTabs && tabsFocused) {
+    if (!orbitTabs && !roundedRaffTabs && !borderedTabs && tabsFocused) {
       screen.target().fill(tabRect, fui::Paint::dither(fui::Color::LightGray));
     }
-    drawUiTabBar(screen, tabProps, tabRect, metrics.tabBarAppearance);
+    drawUiTabBar(screen, tabProps, tabRect, effectiveTabAppearance);
     screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   }
 
@@ -2085,7 +2127,19 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
     item.label = isSectionHeader ? uiListSectionHeaderLabel(values[i], sectionLabel)
                                  : (directionIcon ? "" : I18N.get(settings[i].nameId));
     item.icon = itemIcon;
-    if (!isSectionHeader && !values[i].empty()) item.value = values[i].c_str();
+    if (!isSectionHeader && !values[i].empty() && settings[i].type != SettingType::TOGGLE) {
+      if (OrbitTheme::isActive()) {
+        const int contentW =
+            std::max(1, screen.body().width - 2 * screen.theme().listInset - 2 * screen.theme().listSidePadding - 18);
+        const int labelW = renderer.getTextWidth(uiScaleSpec().bodyFontId, item.label);
+        const int maxValW = std::max(contentW / 3, contentW - std::min(labelW, contentW * 55 / 100));
+        char fitted[128];
+        const char* result = OrbitTheme::fitText(renderer, uiScaleSpec().smallFontId, values[i].c_str(), maxValW,
+                                                 fitted, sizeof(fitted));
+        if (result == fitted) values[i].assign(fitted);
+      }
+      item.value = values[i].c_str();
+    }
     item.isHeader = isSectionHeader;
     item.toggle = !isSectionHeader && settings[i].type == SettingType::TOGGLE;
     if (item.toggle) {

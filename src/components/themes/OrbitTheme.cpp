@@ -92,7 +92,8 @@ SheetMetrics drawTopSheet(const GfxRenderer& renderer, const int panelBottomY, c
   const int contentH = std::max(0, h - topInset - grabberBand);
   const int handleY = std::max(topInset, h - grabberBand);
   const int handleH = std::min(grabberBand, std::max(0, h - topInset));
-  return SheetMetrics{Rect{x, 0, w, h}, Rect{innerX, topInset, innerW, contentH}, Rect{innerX, handleY, innerW, handleH}};
+  return SheetMetrics{Rect{x, 0, w, h}, Rect{innerX, topInset, innerW, contentH},
+                      Rect{innerX, handleY, innerW, handleH}};
 }
 
 SheetMetrics drawBottomSheet(const GfxRenderer& renderer, const int panelHeight, const int cornerRadius,
@@ -225,34 +226,43 @@ void drawDottedFrame(const GfxRenderer& renderer, const Rect& rect) {
   }
 }
 
-void drawFittedText(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* text,
-                    const int maxWidth, const bool bold, const bool black) {
-  if (text == nullptr || text[0] == '\0' || maxWidth <= 0) return;
+const char* fitText(const GfxRenderer& renderer, const int fontId, const char* text, const int maxWidth, char* out,
+                    const size_t outSize, const bool bold) {
+  if (out != nullptr && outSize > 0) out[0] = '\0';
+  if (text == nullptr || text[0] == '\0' || maxWidth <= 0) return "";
   const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-  if (renderer.getTextWidth(fontId, text, style) <= maxWidth) {
-    renderer.drawText(fontId, x, y, text, black, style);
-    return;
-  }
+  if (renderer.getTextWidth(fontId, text, style) <= maxWidth) return text;
 
   static constexpr char kEllipsis[] = "\xe2\x80\xa6";
   constexpr size_t kEllipsisLen = 3;
-  char buf[128];
-  size_t len = std::min(std::strlen(text), sizeof(buf) - kEllipsisLen - 1);
+  if (out == nullptr || outSize <= kEllipsisLen + 1) return "";
+
+  size_t len = std::min(std::strlen(text), outSize - kEllipsisLen - 1);
   while (len > 0 && (static_cast<uint8_t>(text[len]) & 0xC0) == 0x80) --len;
-  std::memcpy(buf, text, len);
+  std::memcpy(out, text, len);
 
   while (len > 0) {
-    std::memcpy(buf + len, kEllipsis, kEllipsisLen + 1);
-    if (renderer.getTextWidth(fontId, buf, style) <= maxWidth) {
-      renderer.drawText(fontId, x, y, buf, black, style);
-      return;
-    }
+    std::memcpy(out + len, kEllipsis, kEllipsisLen + 1);
+    if (renderer.getTextWidth(fontId, out, style) <= maxWidth) return out;
     --len;
-    while (len > 0 && (static_cast<uint8_t>(buf[len]) & 0xC0) == 0x80) --len;
+    while (len > 0 && (static_cast<uint8_t>(out[len]) & 0xC0) == 0x80) --len;
   }
   if (renderer.getTextWidth(fontId, kEllipsis, style) <= maxWidth) {
-    renderer.drawText(fontId, x, y, kEllipsis, black, style);
+    std::memcpy(out, kEllipsis, kEllipsisLen + 1);
+    return out;
   }
+  out[0] = '\0';
+  return "";
+}
+
+void drawFittedText(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* text,
+                    const int maxWidth, const bool bold, const bool black) {
+  if (text == nullptr || text[0] == '\0' || maxWidth <= 0) return;
+  char buf[128];
+  const char* fitted = fitText(renderer, fontId, text, maxWidth, buf, sizeof(buf), bold);
+  if (fitted[0] == '\0') return;
+  const auto style = bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+  renderer.drawText(fontId, x, y, fitted, black, style);
 }
 
 void drawPillButton(const GfxRenderer& renderer, const Rect& rect, const char* label, const int fontId,
@@ -345,11 +355,11 @@ void drawSlider(const GfxRenderer& renderer, const Rect& rect, const int value, 
   fillPill(renderer, knobCenterX - kSliderHaloDiameter / 2, knobCenterY - kSliderHaloDiameter / 2, kSliderHaloDiameter,
            kSliderHaloDiameter, false);
   if (enabled) {
-    fillPill(renderer, knobCenterX - kSliderKnobDiameter / 2, knobCenterY - kSliderKnobDiameter / 2, kSliderKnobDiameter,
-             kSliderKnobDiameter, true);
+    fillPill(renderer, knobCenterX - kSliderKnobDiameter / 2, knobCenterY - kSliderKnobDiameter / 2,
+             kSliderKnobDiameter, kSliderKnobDiameter, true);
   } else {
-    drawPill(renderer, knobCenterX - kSliderKnobDiameter / 2, knobCenterY - kSliderKnobDiameter / 2, kSliderKnobDiameter,
-             kSliderKnobDiameter, true);
+    drawPill(renderer, knobCenterX - kSliderKnobDiameter / 2, knobCenterY - kSliderKnobDiameter / 2,
+             kSliderKnobDiameter, kSliderKnobDiameter, true);
   }
 }
 
@@ -420,8 +430,7 @@ void drawListRow(const GfxRenderer& renderer, const Rect& rowRect, const ListRow
   const bool hasValue = !spec.isToggle && !spec.checked && spec.value != nullptr && spec.value[0] != '\0';
   if (hasValue && availW > 0) {
     const auto labelStyle = labelBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
-    const int labelFullW =
-        spec.label != nullptr ? renderer.getTextWidth(spec.labelFontId, spec.label, labelStyle) : 0;
+    const int labelFullW = spec.label != nullptr ? renderer.getTextWidth(spec.labelFontId, spec.label, labelStyle) : 0;
     const int valFullW = renderer.getTextWidth(spec.valueFontId, spec.value, EpdFontFamily::REGULAR);
     const int usableW = std::max(0, availW - kValGap);
     const int minLabelShare = usableW * 55 / 100;
@@ -449,18 +458,19 @@ void drawListRow(const GfxRenderer& renderer, const Rect& rowRect, const ListRow
   }
 }
 
-void drawBatteryIcon(const GfxRenderer& renderer, const int x, const int y, const uint8_t pct, const bool charging) {
-  renderer.fillRoundedRect(x, y, kBatteryBodyWidth, kBatteryHeight, 2, Color::White);
-  renderer.drawRoundedRect(x, y, kBatteryBodyWidth, kBatteryHeight, 1, 2, true);
+void drawBatteryIcon(const GfxRenderer& renderer, const int x, const int y, const uint8_t pct, const bool charging,
+                     const bool foregroundBlack) {
+  renderer.fillRoundedRect(x, y, kBatteryBodyWidth, kBatteryHeight, 2, foregroundBlack ? Color::White : Color::Black);
+  renderer.drawRoundedRect(x, y, kBatteryBodyWidth, kBatteryHeight, 1, 2, foregroundBlack);
   renderer.fillRect(x + kBatteryBodyWidth, y + (kBatteryHeight - kBatteryNubHeight) / 2, kBatteryNubWidth,
-                    kBatteryNubHeight, true);
+                    kBatteryNubHeight, foregroundBlack);
 
   const int clamped = std::min<int>(pct, 100);
   constexpr int kMaxFillW = kBatteryBodyWidth - 4;
   constexpr int kFillH = kBatteryHeight - 4;
   const int fillW = clamped > 0 ? std::max(1, (kMaxFillW * clamped + 50) / 100) : 0;
   if (fillW > 0) {
-    renderer.fillRect(x + 2, y + 2, fillW, kFillH, true);
+    renderer.fillRect(x + 2, y + 2, fillW, kFillH, foregroundBlack);
   }
   if (charging) {
     for (int row = 0; row < 7; ++row) {

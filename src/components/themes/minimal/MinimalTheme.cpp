@@ -35,6 +35,7 @@
 #include "components/icons/morning.h"
 #include "components/icons/night.h"
 #include "components/icons/streak.h"
+#include "components/themes/OrbitTheme.h"
 #include "components/themes/bookorbit/BookOrbitHomeLayout.h"
 #include "fontIds.h"
 
@@ -487,11 +488,18 @@ void MinimalTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char
     constexpr int titleInsetX = 12;
     const int titleRight = rect.x + rect.width - 12;
     const int maxTitleWidth = titleRight - rect.x - titleInsetX - MinimalMetrics::values.contentSidePadding;
-    auto truncatedTitle = renderer.truncatedText(titleFontId, title, maxTitleWidth, EpdFontFamily::BOLD);
-    renderer.drawText(titleFontId, rect.x + titleInsetX,
-                      rect.y + UITheme::getInstance().getMetrics().batteryBarHeight + 3, truncatedTitle.c_str(), true,
-                      EpdFontFamily::BOLD);
-    renderer.drawLine(0, rect.y + rect.height - 3, renderer.getScreenWidth() - 1, rect.y + rect.height - 3, 3, true);
+    const int titleY = rect.y + UITheme::getInstance().getMetrics().batteryBarHeight + 3;
+    if (OrbitTheme::isActive()) {
+      if (title[0] != '\0') {
+        OrbitTheme::drawFittedText(renderer, titleFontId, rect.x + titleInsetX, titleY, title, maxTitleWidth, true,
+                                   true);
+      }
+      renderer.fillRect(0, rect.y + rect.height - 1, renderer.getScreenWidth(), 1, true);
+    } else {
+      auto truncatedTitle = renderer.truncatedText(titleFontId, title, maxTitleWidth, EpdFontFamily::BOLD);
+      renderer.drawText(titleFontId, rect.x + titleInsetX, titleY, truncatedTitle.c_str(), true, EpdFontFamily::BOLD);
+      renderer.drawLine(0, rect.y + rect.height - 3, renderer.getScreenWidth() - 1, rect.y + rect.height - 3, 3, true);
+    }
   }
 
   if (showStatus) {

@@ -7,6 +7,7 @@
 #include "components/CompactHeader.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 
 namespace BookOrbitCatalogScreens {
@@ -57,6 +58,26 @@ void drawDownload(GfxRenderer& renderer, const MappedInputManager& input, const 
                   const size_t total) {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
+  if (OrbitTheme::isActive()) {
+    const int cardW = std::min(pageWidth - 40, 420);
+    const int cardH = total > 0 ? 156 : 104;
+    const int cardX = (pageWidth - cardW) / 2;
+    const int cardY = (pageHeight - cardH) / 2;
+    OrbitTheme::drawCard(renderer, Rect{cardX, cardY, cardW, cardH}, OrbitTheme::kCardRadius, 2, false);
+    const int innerX = cardX + 20;
+    const int innerW = std::max(1, cardW - 40);
+    int y = cardY + 20;
+    renderer.drawCenteredText(UI_10_FONT_ID, y, tr(STR_DOWNLOADING), true, EpdFontFamily::BOLD);
+    y += renderer.getLineHeight(UI_10_FONT_ID) + 8;
+    const int titleW = std::min(innerW, renderer.getTextWidth(UI_10_FONT_ID, title));
+    OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, innerX + (innerW - titleW) / 2, y, title, innerW, false, true);
+    if (total > 0) {
+      y += renderer.getLineHeight(UI_10_FONT_ID) + 18;
+      GUI.drawProgressBar(renderer, Rect{innerX, y, innerW, 18}, downloaded, total);
+    }
+    drawFirstHint(renderer, input, tr(STR_CANCEL));
+    return;
+  }
   renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 40, tr(STR_DOWNLOADING));
   renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 10, title);
   if (total > 0) {

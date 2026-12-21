@@ -38,6 +38,7 @@
 #include "components/UiAppHelpers.h"
 #include "components/icons/bookOrbitIcons.h"
 #include "components/icons/libraryIcons.h"
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 
 namespace fui = freeink::ui;
@@ -72,6 +73,12 @@ void addListHeaderControls(Screen& screen, const GfxRenderer& renderer, const bo
   control.action = ACTION_CONTROL;
   control.inputMask = fui::InputTouch;
   control.styles = fui::plainStyles();
+  if (OrbitTheme::isActive()) {
+    control.styles.normal.border = fui::Paint::solid(fui::Color::Black);
+    control.styles.normal.borderWidth = 1;
+    control.styles.normal.radius = OrbitTheme::kTileRadius;
+    control.styles.active = control.styles.normal;
+  }
   control.icon = fui::bitmapFromIcon(descending ? icon_arrow_down_wide_narrow_32 : icon_arrow_up_narrow_wide_32);
   control.value = HEADER_CONTROL_SORT;
   screen.button(control, fui::Rect{static_cast<int16_t>(right - 2 * HEADER_CONTROL_SIZE - HEADER_CONTROL_GAP), y,
@@ -1489,7 +1496,7 @@ std::string BookOrbitCatalogBrowserActivity::headerTitle() const {
   std::string title = bookList.title;
   if (!bookList.local && !bookList.query.readStatus.empty() &&
       bookList.query.readStatus != bookList.defaultReadStatus) {
-    title += " \xC2\xB7 ";  // U+00B7 middle dot, in the built-in fonts' Latin-1 range
+    title += OrbitTheme::isActive() ? " - " : " \xC2\xB7 ";  // U+00B7 middle dot, in the built-in fonts' Latin-1 range
     title += BookOrbitCatalogListOptions::readStatusLabel(bookList.query.readStatus);
   }
   // The listing's own total: a facet badge counts every format, and no badge knows the

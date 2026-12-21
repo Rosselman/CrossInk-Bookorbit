@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 
 namespace TouchActionButtons {
@@ -41,6 +42,17 @@ void draw(const GfxRenderer& renderer, const Layout& layout, const char* const* 
           const int selectedIndex, int fontId) {
   if (labels == nullptr) return;
   if (fontId == 0) fontId = UI_10_FONT_ID;
+
+  if (OrbitTheme::isActive()) {
+    for (uint8_t i = 0; i < layout.count; ++i) {
+      const Rect& button = layout.buttons[i];
+      const bool selected = static_cast<int>(i) == selectedIndex;
+      const bool filled = selected || (selectedIndex < 0 && static_cast<int>(i) == primaryIndex);
+      const char* label = labels[i] != nullptr ? labels[i] : "";
+      OrbitTheme::drawPillButton(renderer, button, label, fontId, filled, false, nullptr);
+    }
+    return;
+  }
 
   for (uint8_t i = 0; i < layout.count; ++i) {
     const Rect& button = layout.buttons[i];

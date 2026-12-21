@@ -33,6 +33,7 @@
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 
 // Internal constants
@@ -146,13 +147,18 @@ void BaseTheme::drawProgressBar(const GfxRenderer& renderer, Rect rect, const si
   // Use 64-bit arithmetic to avoid overflow for large files
   const int percent = static_cast<int>((static_cast<uint64_t>(current) * 100) / total);
 
-  // Draw outline
-  renderer.drawRect(rect.x, rect.y, rect.width, rect.height);
+  if (OrbitTheme::isActive()) {
+    const float fraction = std::clamp(static_cast<float>(current) / static_cast<float>(total), 0.0f, 1.0f);
+    OrbitTheme::drawProgressBar(renderer, rect.x, rect.y, rect.width, rect.height, fraction, true);
+  } else {
+    // Draw outline
+    renderer.drawRect(rect.x, rect.y, rect.width, rect.height);
 
-  // Draw filled portion
-  const int fillWidth = (rect.width - 4) * percent / 100;
-  if (fillWidth > 0) {
-    renderer.fillRect(rect.x + 2, rect.y + 2, fillWidth, rect.height - 4);
+    // Draw filled portion
+    const int fillWidth = (rect.width - 4) * percent / 100;
+    if (fillWidth > 0) {
+      renderer.fillRect(rect.x + 2, rect.y + 2, fillWidth, rect.height - 4);
+    }
   }
 
   // Draw percentage text centered below bar. snprintf into a stack buffer, not a
@@ -869,6 +875,8 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
                                                    : UITheme::getReaderStatusBarTextHeight(renderer);
   const bool top = position == ReaderStatusBarPosition::Top;
   const bool foregroundBlack = !content.darkMode;
+  const bool orbit = OrbitTheme::isActive();
+  const int battIconW = orbit ? OrbitTheme::kBatteryTotalWidth : metrics.batteryWidth;
   // Not isAvailable(): this fork also shows the clock on boards without a clock chip.
   const bool clockAvailable = halClock.canDisplayTime() || content.previewClock != nullptr;
   const bool hasText = config.hasTextItems(clockAvailable) || (!top && content.autoTurnLabel != nullptr);
@@ -907,7 +915,12 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
     const int barWidth = std::max(0, screenWidth - marginLeft - marginRight - bookmarkOffset);
     const int filled = static_cast<int>(barWidth * std::clamp(percent, 0.0f, 100.0f) / 100.0f);
     const int barY = top ? edgeY : edgeY + totalHeight - progressHeight;
-    renderer.fillRect(marginLeft + bookmarkOffset, barY, filled, progressHeight, foregroundBlack);
+    if (orbit && progressHeight >= 4) {
+      OrbitTheme::drawProgressBar(renderer, marginLeft + bookmarkOffset, barY, barWidth, progressHeight,
+                                  std::clamp(percent, 0.0f, 100.0f) / 100.0f, foregroundBlack);
+    } else {
+      renderer.fillRect(marginLeft + bookmarkOffset, barY, filled, progressHeight, foregroundBlack);
+    }
   }
   int bookmarkReserve = 0;
   if (!top && content.bookmarked) {
@@ -975,7 +988,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   };
   const auto measureItem = [&](const ReaderStatusBarItem item, const int maxWidth) {
     if (item == ReaderStatusBarItem::Battery && batteryIcon) {
-      int width = metrics.batteryWidth;
+      int width = battIconW;
       if (batteryPercent) {
         char percent[8];
         snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(batteryPercentage));
@@ -990,15 +1003,28 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
   const auto drawItem = [&](const ReaderStatusBarItem item, const int x, const int allowedWidth,
                             const bool alignRight) {
     if (item == ReaderStatusBarItem::Battery && batteryIcon) {
-      if (allowedWidth < metrics.batteryWidth) return;
+      if (allowedWidth < battIconW) return;
       char percent[8];
       snprintf(percent, sizeof(percent), "%u%%", static_cast<unsigned>(batteryPercentage));
-      const bool showPercent = batteryPercent && allowedWidth >= metrics.batteryWidth + batteryPercentSpacing +
-                                                                     renderer.getTextWidth(fontId, percent);
+      const bool showPercent =
+          batteryPercent && allowedWidth >= battIconW + batteryPercentSpacing + renderer.getTextWidth(fontId, percent);
 #if FREEINK_DEVICE_PICCO && CROSSINK_BATTERY_DIAG_LOG
       if (showPercent && !content.previewClock)
         BatteryDiagnosticLog::noteDisplayPercent(batteryPercentage, textY + renderer.getLineHeight(fontId));
 #endif
+      if (orbit) {
+        const int pctW = showPercent ? renderer.getTextWidth(fontId, percent) : 0;
+        const int totalW = battIconW + (showPercent ? batteryPercentSpacing + pctW : 0);
+        const int startX = alignRight ? (x + allowedWidth - totalW) : x;
+        const int iconY = std::max(edgeY, textY + (renderer.getLineHeight(fontId) - OrbitTheme::kBatteryHeight) / 2);
+        OrbitTheme::drawBatteryIcon(renderer, startX, iconY,
+                                    static_cast<uint8_t>(std::min<uint16_t>(batteryPercentage, 100)),
+                                    gpio.isUsbConnected(), foregroundBlack);
+        if (showPercent) {
+          renderer.drawText(fontId, startX + battIconW + batteryPercentSpacing, textY, percent, foregroundBlack);
+        }
+        return;
+      }
       if (top && alignRight) {
         drawBatteryRight(
             renderer, Rect{x + allowedWidth - metrics.batteryWidth, textY, metrics.batteryWidth, metrics.batteryHeight},
@@ -1057,7 +1083,7 @@ void BaseTheme::drawReaderStatusBar(const GfxRenderer& renderer, const ReaderSta
       if (group.widths[i] <= 0 || group.widths[i] >= itemWidths[i]) continue;
       if (items[i] == ReaderStatusBarItem::Battery && batteryIcon) {
         // A squeezed battery drops its percentage, or disappears, so no separator sits beside a gap.
-        itemWidths[i] = group.widths[i] >= metrics.batteryWidth ? metrics.batteryWidth : 0;
+        itemWidths[i] = group.widths[i] >= battIconW ? battIconW : 0;
         trimmed = true;
         continue;
       }
@@ -1137,6 +1163,46 @@ void BaseTheme::drawDisplayStatusBar(const GfxRenderer& renderer, const int topY
   g_lastDisplayStatusBarOriginY = content.previewOriginY;
 #endif
   const auto config = SETTINGS.displayStatusBar.asReaderConfig();
+  if (OrbitTheme::isActive()) {
+    const int rightX = OrbitTheme::statusBarRightX(renderer, horizontalBounds);
+    const int centerY = OrbitTheme::statusBarCenterY(renderer) + (displaced ? (topY - rowTop) : 0);
+    const bool showBattery = config.contains(ReaderStatusBarItem::Battery);
+    const bool showClock = config.contains(ReaderStatusBarItem::Clock) && halClock.canDisplayTime();
+    const bool showDate = config.contains(ReaderStatusBarItem::Date) && halClock.canDisplayTime();
+
+    OrbitTheme::StatusClusterSpec status;
+    status.showBatteryIcon = showBattery && config.batteryStyle != ReaderStatusBarBatteryStyle::PercentOnly;
+    status.showBatteryPercent = showBattery && config.batteryStyle != ReaderStatusBarBatteryStyle::IconOnly;
+    status.batteryPercent =
+        showBattery ? static_cast<uint8_t>(std::min<uint16_t>(powerManager.getBatteryPercentage(), 100)) : 0;
+    status.batteryCharging = showBattery && gpio.isUsbConnected();
+    status.showClock = showClock;
+    status.utcOffsetQ = SETTINGS.clockUtcOffsetQ;
+    status.use12Hour = SETTINGS.clockFormat == 1;
+    const int clusterLeftX = OrbitTheme::drawStatusCluster(renderer, rightX, centerY, status);
+
+    if (showDate) {
+      char dateBuf[48];
+      if (formatHeaderDateText(dateBuf, sizeof(dateBuf))) {
+        int topInset = 0;
+        int rightInset = 0;
+        int bottomInset = 0;
+        int leftInset = 0;
+        renderer.getOrientedViewableTRBL(&topInset, &rightInset, &bottomInset, &leftInset);
+        const auto corners = renderer.getViewableInsets().corners(static_cast<unsigned>(renderer.getOrientation()));
+        int leftX = std::max({leftInset, static_cast<int>(corners[0]), OrbitTheme::kMargin});
+        if (horizontalBounds != nullptr) {
+          leftX = std::max(leftX, horizontalBounds->x + OrbitTheme::kMargin);
+        }
+        const int maxDateW = std::max(0, clusterLeftX - (clusterLeftX < rightX ? OrbitTheme::kGap : 0) - leftX);
+        if (maxDateW > 0) {
+          const int dateY = centerY - renderer.getLineHeight(UI_10_FONT_ID) / 2;
+          OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, leftX, dateY, dateBuf, maxDateW, false, true);
+        }
+      }
+    }
+    return;
+  }
   drawReaderStatusBar(renderer, ReaderStatusBarPosition::Top, content, &config);
 }
 
@@ -1263,8 +1329,9 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
   const int dialogX = safe.x + (pageWidth - dialogW) / 2;
   const int dialogY = safe.y + (pageHeight - dialogH) / 2;
 
-  const int frameThickness = metrics.popupFrameThickness;
-  const int frameRadius = metrics.popupCornerRadius;
+  const bool orbit = OrbitTheme::isActive();
+  const int frameThickness = orbit ? 2 : metrics.popupFrameThickness;
+  const int frameRadius = orbit ? OrbitTheme::kCardRadius : metrics.popupCornerRadius;
 
   if (frameRadius > 0) {
     renderer.fillRoundedRect(dialogX - frameThickness, dialogY - frameThickness, dialogW + frameThickness * 2,
@@ -1374,7 +1441,11 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
       const bool selected = !disabled && !saveFocused && optionIndex == safeSelectedIndex;
       const char* labelText = options[optionIndex];
 
-      if (metrics.optionPopupDrawAllRows || selected) {
+      if (orbit) {
+        if (selected) {
+          renderer.drawRoundedRect(itemRectX, itemY, itemRectW, rowHeight, 2, OrbitTheme::kTileRadius, true);
+        }
+      } else if (metrics.optionPopupDrawAllRows || selected) {
         Color rowColor;
         if (selected) {
           rowColor = metrics.optionPopupSelectionLight ? Color::LightGray : Color::Black;
@@ -1388,23 +1459,26 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
         }
       }
 
-      const auto style = primaryOptionIndex == optionIndex ? EpdFontFamily::BOLD : optionStyle;
+      const auto style = (primaryOptionIndex == optionIndex || (orbit && selected)) ? EpdFontFamily::BOLD : optionStyle;
       // The dialog stops at the screen's margins: a longer label, such as a BookOrbit
       // collection's name, ends in an ellipsis instead of running over the frame.
-      int textW = renderer.getTextWidth(optionFontId, labelText, style);
-      std::string fitted;
       const int maxTextW = std::max(1, itemRectW - selectionHPadding * 2);
-      if (textW > maxTextW) {
+      char fittedBuf[128];
+      std::string fitted;
+      if (orbit) {
+        labelText = OrbitTheme::fitText(renderer, optionFontId, labelText, maxTextW, fittedBuf, sizeof(fittedBuf),
+                                        style == EpdFontFamily::BOLD);
+      } else if (renderer.getTextWidth(optionFontId, labelText, style) > maxTextW) {
         fitted = renderer.truncatedText(optionFontId, labelText, maxTextW, style);
         labelText = fitted.c_str();
-        textW = renderer.getTextWidth(optionFontId, labelText, style);
       }
+      const int textW = renderer.getTextWidth(optionFontId, labelText, style);
       const int textY = itemY + (rowHeight - optionLineHeight) / 2;
       const int textX = itemRectX + (itemRectW - textW) / 2;
       // Unselected items: text is dark (invert=true means draw on white bg).
       // Selected on dark bg: text must be white (invert=false).
       // Selected on light bg: text stays dark (invert=true).
-      const bool invertText = disabled || (selected ? metrics.optionPopupSelectionLight : true);
+      const bool invertText = disabled || (orbit ? true : (selected ? metrics.optionPopupSelectionLight : true));
       renderer.drawText(optionFontId, textX, textY, labelText, invertText, style);
       // Mark unavailable actions without shading their row like a selection.
       if (disabled) renderer.drawLine(textX, textY + optionLineHeight / 2, textX + textW, textY + optionLineHeight / 2);
@@ -1421,23 +1495,44 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
     // use the full footer width for Save.
     renderer.drawLine(dialogX, footerY, dialogX + dialogW, footerY, true);
     const int labelY = footerY + (footerHeight - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
+    if (orbit) {
 #if CROSSINK_APP_CAP_TOUCH
-    if (gpio.hasTouch()) {
-      const int dividerX = dialogX + dialogW / 2;
-      renderer.drawLine(dividerX, footerY, dividerX, dialogY + dialogH, true);
-      if (saveFocused) renderer.fillRect(dividerX, footerY + 1, dialogX + dialogW - dividerX, footerHeight - 1, true);
-      renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW / 2 - renderer.getTextWidth(UI_12_FONT_ID, leftLabel)) / 2,
-                        labelY, leftLabel, true, EpdFontFamily::REGULAR);
-      renderer.drawText(UI_12_FONT_ID, dividerX + (dialogW / 2 - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2,
-                        labelY, rightLabel, !saveFocused, EpdFontFamily::BOLD);
+      if (gpio.hasTouch()) {
+        const int dividerX = dialogX + dialogW / 2;
+        const int pillH = std::max(1, footerHeight - 16);
+        const int leftW = std::max(1, dividerX - dialogX - 16);
+        const int rightW = std::max(1, dialogX + dialogW - dividerX - 16);
+        OrbitTheme::drawPillButton(renderer, Rect{dialogX + 8, footerY + 8, leftW, pillH}, leftLabel, UI_12_FONT_ID,
+                                   false, false, nullptr);
+        OrbitTheme::drawPillButton(renderer, Rect{dividerX + 8, footerY + 8, rightW, pillH}, rightLabel, UI_12_FONT_ID,
+                                   true, false, nullptr);
+      } else
+#endif
+      {
+        OrbitTheme::drawPillButton(
+            renderer, Rect{dialogX + 12, footerY + 8, std::max(1, dialogW - 24), std::max(1, footerHeight - 16)},
+            rightLabel, UI_12_FONT_ID, saveFocused, false, nullptr);
+      }
     } else {
-#endif
-      if (saveFocused) renderer.fillRect(dialogX, footerY + 1, dialogW, footerHeight - 1, true);
-      renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2,
-                        labelY, rightLabel, !saveFocused, EpdFontFamily::BOLD);
 #if CROSSINK_APP_CAP_TOUCH
-    }
+      if (gpio.hasTouch()) {
+        const int dividerX = dialogX + dialogW / 2;
+        renderer.drawLine(dividerX, footerY, dividerX, dialogY + dialogH, true);
+        if (saveFocused) renderer.fillRect(dividerX, footerY + 1, dialogX + dialogW - dividerX, footerHeight - 1, true);
+        renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW / 2 - renderer.getTextWidth(UI_12_FONT_ID, leftLabel)) / 2,
+                          labelY, leftLabel, true, EpdFontFamily::REGULAR);
+        renderer.drawText(UI_12_FONT_ID,
+                          dividerX + (dialogW / 2 - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2, labelY,
+                          rightLabel, !saveFocused, EpdFontFamily::BOLD);
+      } else {
 #endif
+        if (saveFocused) renderer.fillRect(dialogX, footerY + 1, dialogW, footerHeight - 1, true);
+        renderer.drawText(UI_12_FONT_ID, dialogX + (dialogW - renderer.getTextWidth(UI_12_FONT_ID, rightLabel)) / 2,
+                          labelY, rightLabel, !saveFocused, EpdFontFamily::BOLD);
+#if CROSSINK_APP_CAP_TOUCH
+      }
+#endif
+    }
   }
 }
 

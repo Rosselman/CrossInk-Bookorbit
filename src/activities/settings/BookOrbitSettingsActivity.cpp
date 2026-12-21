@@ -23,6 +23,7 @@
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 #include "network/SavedWifiConnect.h"
 
@@ -329,10 +330,23 @@ void BookOrbitSettingsActivity::buildListScreen(UiApp::ScreenType& screen) {
 
   std::vector<fui::ListItem> items;
   items.reserve(count);
+  const bool orbit = OrbitTheme::isActive();
+  const int contentW =
+      std::max(1, screen.body().width - 2 * screen.theme().listInset - 2 * screen.theme().listSidePadding - 18);
   for (int i = 0; i < count; i++) {
     fui::ListItem item;
     item.label = I18N.get(page == Page::Home ? homeNames[i] : menuNames[i]);
-    if (!values[i].empty()) item.value = values[i].c_str();
+    if (!values[i].empty()) {
+      if (orbit) {
+        const int labelW = renderer.getTextWidth(uiScaleSpec().bodyFontId, item.label);
+        const int maxValW = std::max(contentW / 3, contentW - std::min(labelW, contentW * 55 / 100));
+        char fitted[128];
+        const char* result = OrbitTheme::fitText(renderer, uiScaleSpec().smallFontId, values[i].c_str(), maxValW,
+                                                 fitted, sizeof(fitted));
+        if (result == fitted) values[i].assign(fitted);
+      }
+      item.value = values[i].c_str();
+    }
     item.actionValue = static_cast<int16_t>(i);
     items.push_back(item);
   }

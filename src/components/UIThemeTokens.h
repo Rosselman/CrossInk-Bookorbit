@@ -62,6 +62,14 @@ inline uint16_t configureUiList(freeink::ui::ListProps& props, const freeink::ui
   // two-line height and avoid overlapping the following item.
   if (props.labelText.maxLines > 1) props.rowHeight = std::max(props.rowHeight, tokens.rowHeight);
   if (props.rowGap < 0) props.rowGap = tokens.listRowGap;
+  if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::BOOKORBIT) {
+    props.toggleWidth = 42;
+    props.toggleHeight = 22;
+    props.toggleRadius = 11;
+    props.toggleKnobRadius = 8;
+    props.toggleKnobInset = 4;
+    props.toggleBorderWidth = 1;
+  }
   return freeink::ui::listVisibleRows(rect, props.rowHeight, props.rowGap);
 }
 
@@ -106,5 +114,20 @@ inline freeink::ui::ThemeTokens uiThemeTokens(const freeink::ui::GfxRendererTarg
   tokens.headerUnderline = static_cast<uint8_t>(metrics.headerUnderlineSize);
   tokens.headerTitleAlign = static_cast<fui::TextAlign>(metrics.headerTitleAlign);
   tokens.bodyText.bold = metrics.listTitleBold;
+  if (SETTINGS.uiTheme == CrossPointSettings::UI_THEME::BOOKORBIT) {
+    tokens.listRowRadius = 10;
+    tokens.listSelectionStyle = fui::SelectionStyle::InvertFill;
+    tokens.listRow = fui::defaultListRowStyles();
+    tokens.listRow.normal.radius = 10;
+    tokens.listRow.selected.background = fui::Paint::solid(fui::Color::White);
+    tokens.listRow.selected.foreground = fui::Paint::solid(fui::Color::Black);
+    tokens.listRow.selected.border = fui::Paint::solid(fui::Color::Black);
+    tokens.listRow.selected.borderWidth = 2;
+    tokens.listRow.selected.radius = 10;
+    tokens.listRow.focused = tokens.listRow.selected;
+    tokens.listRow.active = tokens.listRow.selected;
+    tokens.listSeparator = fui::Paint::solid(fui::Color::Black);
+    tokens.headerUnderline = 1;
+  }
   return tokens;
 }

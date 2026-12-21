@@ -102,6 +102,11 @@ void drawFocusRing(const GfxRenderer& renderer, const Rect& rect, int radius = k
                    int outset = kFocusRingOutset, bool state = true);
 void drawDottedFrame(const GfxRenderer& renderer, const Rect& rect);
 
+// Zero-heap UTF-8 ellipsis truncation into caller-supplied buffer.
+// Returns `text` directly when it already fits, otherwise `out`.
+const char* fitText(const GfxRenderer& renderer, int fontId, const char* text, int maxWidth, char* out, size_t outSize,
+                    bool bold = false);
+
 // Zero-heap UTF-8 ellipsis truncation using a fixed stack buffer.
 void drawFittedText(const GfxRenderer& renderer, int fontId, int x, int y, const char* text, int maxWidth,
                     bool bold = false, bool black = true);
@@ -118,7 +123,8 @@ void drawTogglePill(const GfxRenderer& renderer, int x, int y, bool on);
 void drawCheckBadge(const GfxRenderer& renderer, int x, int y);
 void drawChevronRight(const GfxRenderer& renderer, int x, int y, bool black = true);
 void drawListRow(const GfxRenderer& renderer, const Rect& rowRect, const ListRowSpec& spec);
-void drawBatteryIcon(const GfxRenderer& renderer, int x, int y, uint8_t pct, bool charging);
+void drawBatteryIcon(const GfxRenderer& renderer, int x, int y, uint8_t pct, bool charging,
+                     bool foregroundBlack = true);
 
 // Shared BookOrbit top-bar status cluster anchor so Home and global headers align identically.
 int statusBarRightX(const GfxRenderer& renderer, const Rect* horizontalBounds = nullptr);

@@ -11,6 +11,9 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "components/icons/touchHeaderIcons.h"
+#if CROSSINK_APP_CAP_TOUCH
+#include "components/themes/OrbitTheme.h"
+#endif
 #include "fontIds.h"
 
 namespace fui = freeink::ui;
@@ -138,6 +141,16 @@ void draw(GfxRenderer& renderer, fui::GfxRendererTarget& target, const Rect& hea
 
   const int iconX = back.iconRect.x + (back.iconRect.width - ICON_SIZE) / 2;
   const int iconY = back.iconRect.y + (back.iconRect.height - ICON_SIZE) / 2;
+#if CROSSINK_APP_CAP_TOUCH
+  if (OrbitTheme::isActive()) {
+    constexpr int pillW = 40;
+    constexpr int pillH = 34;
+    const int pillX = back.iconRect.x + (back.iconRect.width - pillW) / 2;
+    const int pillY = back.iconRect.y + (back.iconRect.height - pillH) / 2;
+    OrbitTheme::fillPill(renderer, pillX, pillY, pillW, pillH, false);
+    OrbitTheme::drawPill(renderer, pillX, pillY, pillW, pillH, true);
+  }
+#endif
   target.bitmap(fui::Rect{static_cast<int16_t>(iconX), static_cast<int16_t>(iconY), ICON_SIZE, ICON_SIZE},
                 fui::bitmapFromIcon(icon_back_32), fui::BitmapMode::Center);
 }
@@ -166,6 +179,16 @@ void drawTrailingIcon(GfxRenderer& renderer, const Rect& header, const freeink::
   back.iconRect.y += effectiveVerticalOffset(back, header, verticalOffset);
   const int x = header.x + header.width - back.iconRect.width + (back.iconRect.width - icon.w) / 2;
   const int y = back.iconRect.y + (back.iconRect.height - icon.h) / 2;
+#if CROSSINK_APP_CAP_TOUCH
+  if (OrbitTheme::isActive()) {
+    constexpr int pillW = 40;
+    constexpr int pillH = 34;
+    const int pillX = x + (icon.w - pillW) / 2;
+    const int pillY = y + (icon.h - pillH) / 2;
+    OrbitTheme::fillPill(renderer, pillX, pillY, pillW, pillH, false);
+    OrbitTheme::drawPill(renderer, pillX, pillY, pillW, pillH, true);
+  }
+#endif
   auto target = makeUiTarget(renderer);
   target.bitmap(fui::Rect{static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(icon.w),
                           static_cast<int16_t>(icon.h)},
