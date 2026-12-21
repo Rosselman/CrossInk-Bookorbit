@@ -1,3 +1,13 @@
+> **Fork Disclaimer (`Rosselman/CrossInk-Bookorbit`)**
+>
+> This repository is a visual-only downstream fork of [`agosez/CrossInk-Bookorbit`](https://github.com/agosez/CrossInk-Bookorbit) (built on [`uxjulia/CrossInk`](https://github.com/uxjulia/CrossInk)).
+>
+> - **Upstream Parity:** All firmware features, EPUB layout/caching, BookOrbit sync protocols, settings schemas, and `.crossink` language-pack compatibility remain identical to upstream [`agosez/CrossInk-Bookorbit`](https://github.com/agosez/CrossInk-Bookorbit).
+> - **Only Difference — Full `BookOrbit` Theme Cohesion:** Extends `Settings → Display → UI Theme → BookOrbit` beyond the Home dashboard across the top frontlight/quick-settings drawer, bottom EPUB reader drawer, global headers, reader status-bar battery and progress glyphs, lists/popups, dictionary modal, reading stats Bento view, and sync cards. All other UI themes render stock upstream chrome.
+> - **OTA & Releases:** `Check for Updates` targets this fork's GitHub Releases (providing prebuilt `firmware-x4-pro.bin` images for the Xteink X4 Pro) so OTA updates keep the extended theme intact. Please verify any non-theme bug on upstream [`agosez/CrossInk-Bookorbit`](https://github.com/agosez/CrossInk-Bookorbit) before reporting it upstream.
+
+---
+
 > **This is a personal fork of [CrossInk](https://github.com/uxjulia/CrossInk)** that adds [BookOrbit](https://github.com/bookorbit/bookorbit) integration — two-way sync of reading progress, highlights and bookmarks, and a catalog browser for downloading books straight from your own server — plus a working clock on hardware that has no clock chip.
 
 Everything else — fonts, themes, reader features, reading stats, controls, the web server — comes from CrossInk unchanged, with one exception: KOReader Sync is removed to make room (see below). See the [upstream README](https://github.com/uxjulia/CrossInk#readme) for those, and the [docs](./docs/) folder in this repository for the detailed guides.

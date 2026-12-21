@@ -29,7 +29,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::installUpdate(ProgressCallback, void*, s
 
 namespace {
 #ifndef CROSSINK_OTA_RELEASE_URL
-#define CROSSINK_OTA_RELEASE_URL "https://api.github.com/repos/uxjulia/CrossInk/releases/latest"
+#define CROSSINK_OTA_RELEASE_URL ""
 #endif
 
 // GitHub's /releases/latest never returns a pre-release, so a check that also wants release
@@ -37,11 +37,12 @@ namespace {
 // lists releases newest first, so the highest sits near the top; each one listed costs
 // about 12 KB of response.
 #ifndef CROSSINK_OTA_RELEASE_LIST_URL
-#define CROSSINK_OTA_RELEASE_LIST_URL "https://api.github.com/repos/uxjulia/CrossInk/releases?per_page=5"
+#define CROSSINK_OTA_RELEASE_LIST_URL ""
 #endif
 
 constexpr char latestReleaseUrl[] = CROSSINK_OTA_RELEASE_URL;
 constexpr char releaseListUrl[] = CROSSINK_OTA_RELEASE_LIST_URL;
+constexpr char forkReleaseMarker[] = "-orbit";
 
 #ifdef CROSSINK_FIRMWARE_DEVICE_TYPE
 constexpr char firmwareAssetStem[] = "firmware-" CROSSINK_FIRMWARE_DEVICE_TYPE;
@@ -236,6 +237,12 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
   processedSize = 0;
   totalSize = 0;
 
+  const char* releaseUrl = includePrereleases ? releaseListUrl : latestReleaseUrl;
+  if (releaseUrl[0] == '\0') {
+    LOG_INF("OTA", "OTA release URL is not configured; reporting no update");
+    return NO_UPDATE;
+  }
+
   // The newest listed release lives on the heap, not next to the parser: an OTA launched at
   // boot checks inside setup()'s frames, on the 8 KB loop stack the TLS handshake also uses
   // (OtaUpdateActivity::onEnter). Value-initialised, so it starts with nothing found.
@@ -253,7 +260,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
                                   newestListed.get());
 
   esp_http_client_config_t client_config = {
-      .url = includePrereleases ? releaseListUrl : latestReleaseUrl,
+      .url = releaseUrl,
       .event_handler = release_manifest_event_handler,
       // 4096 holds the API response headers; the 32KB body streams through the
       // parser in chunks so RX needn't be larger. TX only carries our GET.
@@ -337,6 +344,10 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
 
 bool OtaUpdater::isUpdateNewer() const {
   if (!updateAvailable || latestVersion.empty() || latestVersion == AppVersion::version()) {
+    return false;
+  }
+  if (latestVersion.find(forkReleaseMarker) == std::string::npos) {
+    LOG_DBG("OTA", "Rejecting non-fork release tag=%s (missing %s marker)", latestVersion.c_str(), forkReleaseMarker);
     return false;
   }
 
