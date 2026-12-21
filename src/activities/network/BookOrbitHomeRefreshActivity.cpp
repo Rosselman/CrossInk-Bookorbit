@@ -17,6 +17,7 @@
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "components/UITheme.h"
+#include "components/themes/OrbitTheme.h"
 #include "components/themes/bookorbit/BookOrbitHomeCovers.h"
 #include "fontIds.h"
 #include "network/SavedWifiConnect.h"
@@ -208,6 +209,50 @@ void BookOrbitHomeRefreshActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, Rect{screen.x, screen.y + metrics.topPadding, screen.width, metrics.headerHeight},
                  tr(STR_BOOKORBIT_SYNC));
   int y = screen.y + screen.height / 2 - 40;
+  if (OrbitTheme::isActive()) {
+    constexpr int pad = 20;
+    const int cardW = std::min(screen.width - metrics.contentSidePadding * 2, 420);
+    const int innerW = std::max(1, cardW - pad * 2);
+    const auto statusLines = renderer.wrappedText(UI_10_FONT_ID, status, innerW, 3, EpdFontFamily::BOLD);
+    int innerH = static_cast<int>(statusLines.size()) * (lineHeight + 4) - (statusLines.empty() ? 0 : 4);
+    if (total > 0) {
+      innerH += gap + lineHeight + gap + PROGRESS_BAR_HEIGHT + 15 + lineHeight;
+    }
+    for (const std::string& summary : summaryLines) {
+      if (!showSummary || summary.empty()) continue;
+      const auto wrapped = renderer.wrappedText(UI_10_FONT_ID, summary.c_str(), innerW, 3);
+      innerH += gap + static_cast<int>(wrapped.size()) * (lineHeight + 4) - (wrapped.empty() ? 0 : 4);
+    }
+    const int cardH = innerH + pad * 2;
+    const int cardX = screen.x + (screen.width - cardW) / 2;
+    const int cardY = std::clamp(y - pad, screen.y + 8, std::max(screen.y + 8, screen.y + screen.height - cardH - 8));
+    OrbitTheme::drawCard(renderer, Rect{cardX, cardY, cardW, cardH}, OrbitTheme::kCardRadius, 2, false);
+    int cy = cardY + pad;
+    for (const auto& sline : statusLines) {
+      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, cy, sline.c_str(), true, EpdFontFamily::BOLD);
+      cy += lineHeight + 4;
+    }
+    if (!statusLines.empty()) cy -= 4;
+    if (total > 0) {
+      cy += gap;
+      snprintf(line, sizeof(line), "%u / %u", static_cast<unsigned>(done), static_cast<unsigned>(total));
+      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, cy, line);
+      cy += lineHeight + gap;
+      GUI.drawProgressBar(renderer, Rect{cardX + (cardW - innerW) / 2, cy, innerW, PROGRESS_BAR_HEIGHT}, done, total);
+      cy += PROGRESS_BAR_HEIGHT + 15 + lineHeight;
+    }
+    for (const std::string& summary : summaryLines) {
+      if (!showSummary || summary.empty()) continue;
+      cy += gap;
+      for (const auto& wline : renderer.wrappedText(UI_10_FONT_ID, summary.c_str(), innerW, 3)) {
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, cy, wline.c_str());
+        cy += lineHeight + 4;
+      }
+      cy -= 4;
+    }
+    renderer.displayBuffer();
+    return;
+  }
   y += UITheme::drawCenteredWrappedText(renderer, text, UI_10_FONT_ID, y, status, 3, true, EpdFontFamily::BOLD) + gap;
   if (total > 0) {
     snprintf(line, sizeof(line), "%u / %u", static_cast<unsigned>(done), static_cast<unsigned>(total));

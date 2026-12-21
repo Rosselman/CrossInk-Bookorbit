@@ -21,6 +21,9 @@
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
+#if CROSSINK_APP_CAP_TOUCH
+#include "components/themes/OrbitTheme.h"
+#endif
 #include "fontIds.h"
 #include "util/Dictionary.h"
 
@@ -311,20 +314,36 @@ void DictionaryLookupController::buildAltFormPromptScreen(AltFormUiApp::ScreenTy
   button.text = theme.bodyText;
   button.text.align = freeink::ui::TextAlign::Center;
   button.minTouchSize = actionHeight;
-  auto addButton = [&](const char* label, const freeink::ui::ActionId action, const bool bold, const int index) {
+  auto addButton = [&](const char* label, const freeink::ui::ActionId action, const bool bold, const int index,
+                       const bool primary = false) {
     button.label = label;
     button.action = action;
     button.text.bold = bold;
+    if (OrbitTheme::isActive()) {
+      button.styles = freeink::ui::outlinedButtonStyles();
+      button.styles.normal.radius = OrbitTheme::kTileRadius;
+      button.styles.selected.radius = OrbitTheme::kTileRadius;
+      button.styles.active.radius = OrbitTheme::kTileRadius;
+      if (primary) {
+        button.styles.normal.background = freeink::ui::Paint::solid(freeink::ui::Color::Black);
+        button.styles.normal.foreground = freeink::ui::Paint::solid(freeink::ui::Color::White);
+        button.styles.normal.border = freeink::ui::Paint::solid(freeink::ui::Color::Black);
+        button.styles.normal.borderWidth = 1;
+        button.styles.active = button.styles.normal;
+        button.styles.selected = button.styles.normal;
+        button.text.bold = true;
+      }
+    }
     screen.button(button, freeink::ui::Rect{area.x, static_cast<int16_t>(area.y + index * (actionHeight + actionGap)),
                                             area.width, actionHeight});
   };
   if (isAltForm) {
-    addButton(tr(STR_YES), ACTION_ALT_FORM_YES, false, 0);
-    addButton(tr(STR_NO), ACTION_ALT_FORM_NO, false, 1);
-    if (allowCreateClipping_) addButton(tr(STR_SAVE_CLIPPING), ACTION_CREATE_CLIPPING, true, 2);
+    addButton(tr(STR_YES), ACTION_ALT_FORM_YES, false, 0, true);
+    addButton(tr(STR_NO), ACTION_ALT_FORM_NO, false, 1, false);
+    if (allowCreateClipping_) addButton(tr(STR_SAVE_CLIPPING), ACTION_CREATE_CLIPPING, true, 2, false);
   } else if (allowCreateClipping_) {
-    addButton(tr(STR_SWITCH_DICTIONARY), ACTION_SWITCH_DICTIONARY, false, 0);
-    addButton(tr(STR_SAVE_CLIPPING), ACTION_CREATE_CLIPPING, false, 1);
+    addButton(tr(STR_SWITCH_DICTIONARY), ACTION_SWITCH_DICTIONARY, false, 0, false);
+    addButton(tr(STR_SAVE_CLIPPING), ACTION_CREATE_CLIPPING, false, 1, true);
   }
 }
 #endif
@@ -452,12 +471,20 @@ bool DictionaryLookupController::render() {
 #if CROSSINK_APP_CAP_TOUCH
     if (mappedInput.hasTouch()) {
       const Rect switchRect = dictionarySwitchTouchRect(renderer);
-      renderer.drawLine(switchRect.x, switchRect.y, switchRect.x + switchRect.width, switchRect.y, true);
       const char* label = tr(STR_SWITCH_DICTIONARY);
-      const int labelX =
-          switchRect.x + (switchRect.width - renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD)) / 2;
-      const int labelY = switchRect.y + (switchRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-      renderer.drawText(UI_10_FONT_ID, labelX, labelY, label, true, EpdFontFamily::BOLD);
+      if (OrbitTheme::isActive()) {
+        OrbitTheme::drawPillButton(
+            renderer,
+            Rect{switchRect.x + metrics.contentSidePadding, switchRect.y + 6,
+                 std::max(1, switchRect.width - 2 * metrics.contentSidePadding), std::max(1, switchRect.height - 12)},
+            label, UI_10_FONT_ID, false, false, nullptr);
+      } else {
+        renderer.drawLine(switchRect.x, switchRect.y, switchRect.x + switchRect.width, switchRect.y, true);
+        const int labelX =
+            switchRect.x + (switchRect.width - renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD)) / 2;
+        const int labelY = switchRect.y + (switchRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
+        renderer.drawText(UI_10_FONT_ID, labelX, labelY, label, true, EpdFontFamily::BOLD);
+      }
     }
 #endif
     const auto labels =

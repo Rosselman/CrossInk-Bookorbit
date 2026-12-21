@@ -23,6 +23,7 @@
 #include "Memory.h"
 #include "SdCardFontSystem.h"
 #include "components/UITheme.h"
+#include "components/themes/OrbitTheme.h"
 #if CROSSINK_APP_CAP_TOUCH
 #include "components/UiAppHelpers.h"
 #include "components/icons/touchHeaderIcons.h"
@@ -46,6 +47,60 @@ Rect dictionaryHeaderRect(const GfxRenderer& renderer, const int contentX, const
 static constexpr char kBullet[] = "- ";
 static constexpr const char kEtymologyTreeMarker[] = "Etymology tree";
 static constexpr int kDictionarySwitchTouchHeight = 56;
+static constexpr int kOrbitModalBorder = 2;
+static constexpr int kOrbitFooterDividerH = 1;
+static constexpr int kOrbitFooterDividerGap = 8;
+static constexpr int kOrbitFooterMetaGap = 8;
+static constexpr int kOrbitFooterButtonH = 38;
+static constexpr int kOrbitFooterButtonGap = 8;
+static constexpr int kOrbitFooterBottomPad = 14;
+static constexpr int kOrbitModalExtendMax = 12;
+static constexpr int kOrbitModalMinOuterBottom = 12;
+
+struct OrbitDictFooterLayout {
+  int totalHeight = 0;
+  int separatorY = 0;
+  int metaY = 0;
+  int metaHeight = 0;
+  Rect switchBtn{0, 0, 0, 0};
+  Rect clipBtn{0, 0, 0, 0};
+};
+
+OrbitDictFooterLayout computeOrbitDictFooter(const int modalX, const int modalY, const int modalW, const int modalH,
+                                             const int innerPadding, const int footerLineHeight, const bool showSwitch,
+                                             const bool showClip) {
+  OrbitDictFooterLayout layout;
+  const int buttonCount = showSwitch ? (showClip ? 2 : 1) : 0;
+  layout.metaHeight = std::max(footerLineHeight + 4, 24);
+  int buttonsBlock = 0;
+  if (buttonCount == 1) {
+    buttonsBlock = kOrbitFooterMetaGap + kOrbitFooterButtonH;
+  } else if (buttonCount == 2) {
+    buttonsBlock = kOrbitFooterMetaGap + kOrbitFooterButtonH + kOrbitFooterButtonGap + kOrbitFooterButtonH;
+  }
+  layout.totalHeight = kOrbitFooterDividerH + kOrbitFooterDividerGap + layout.metaHeight + buttonsBlock +
+                       kOrbitFooterBottomPad + kOrbitModalBorder;
+  layout.separatorY = modalY + modalH - layout.totalHeight;
+  layout.metaY = layout.separatorY + kOrbitFooterDividerH + kOrbitFooterDividerGap;
+  if (buttonCount >= 1) {
+    const int btnW = std::max(1, modalW - innerPadding * 2);
+    const int btnX = modalX + innerPadding;
+    const int firstBtnY = layout.metaY + layout.metaHeight + kOrbitFooterMetaGap;
+    layout.switchBtn = Rect{btnX, firstBtnY, btnW, kOrbitFooterButtonH};
+    if (buttonCount == 2) {
+      layout.clipBtn = Rect{btnX, firstBtnY + kOrbitFooterButtonH + kOrbitFooterButtonGap, btnW, kOrbitFooterButtonH};
+    }
+  }
+  return layout;
+}
+
+int computeOrbitModalMaxHeight(const Rect& safe, const int verticalSpacing, const int dialogMargin) {
+  int maxHeight = safe.height - verticalSpacing - dialogMargin * 2;
+  const int modalY = safe.y + (safe.height - maxHeight) / 2;
+  const int outerBottomMargin = (safe.y + safe.height) - (modalY + maxHeight);
+  const int extend = std::min(kOrbitModalExtendMax, std::max(0, outerBottomMargin - kOrbitModalMinOuterBottom));
+  return maxHeight + extend;
+}
 #if CROSSINK_APP_CAP_TOUCH
 static constexpr unsigned long kTouchDefinitionLookupHoldMs = 1000;
 static constexpr int kDictionaryCloseTouchSize = 48;
@@ -534,6 +589,16 @@ int DictionaryDefinitionActivity::dictionaryFooterHeight() const {
   if (!hasModalBackground()) return renderer.getLineHeight(SMALL_FONT_ID);
 
   const auto metrics = UITheme::getInstance().getMetrics();
+  if (OrbitTheme::isActive()) {
+#if CROSSINK_APP_CAP_TOUCH
+    const bool showSwitch = showTouchDictionarySwitch();
+#else
+    const bool showSwitch = false;
+#endif
+    return computeOrbitDictFooter(modalX_, modalY_, modalWidth_, modalHeight_, metrics.optionPopupInnerPadding,
+                                  renderer.getLineHeight(UI_10_FONT_ID), showSwitch, hasClippingRequest_)
+        .totalHeight;
+  }
   const int dictionaryNameHeight = renderer.getLineHeight(UI_10_FONT_ID) + metrics.optionPopupTitleGap;
 #if CROSSINK_APP_CAP_TOUCH
   return dictionaryNameHeight +
@@ -545,18 +610,33 @@ int DictionaryDefinitionActivity::dictionaryFooterHeight() const {
 
 #if CROSSINK_APP_CAP_TOUCH
 bool DictionaryDefinitionActivity::dictionarySwitchButtonContains(const int x, const int y) const {
+  if (OrbitTheme::isActive() && hasModalBackground()) {
+    const auto layout = computeOrbitDictFooter(
+        modalX_, modalY_, modalWidth_, modalHeight_, UITheme::getInstance().getMetrics().optionPopupInnerPadding,
+        renderer.getLineHeight(UI_10_FONT_ID), showTouchDictionarySwitch(), hasClippingRequest_);
+    return layout.switchBtn.width > 0 && x >= layout.switchBtn.x && x < layout.switchBtn.x + layout.switchBtn.width &&
+           y >= layout.switchBtn.y && y < layout.switchBtn.y + layout.switchBtn.height;
+  }
   const int buttonY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight * (hasClippingRequest_ ? 2 : 1);
   return x >= modalX_ && x < modalX_ + modalWidth_ && y >= buttonY && y < buttonY + kDictionarySwitchTouchHeight;
 }
 
 bool DictionaryDefinitionActivity::dictionaryCreateClippingButtonContains(const int x, const int y) const {
+  if (OrbitTheme::isActive() && hasModalBackground()) {
+    const auto layout = computeOrbitDictFooter(
+        modalX_, modalY_, modalWidth_, modalHeight_, UITheme::getInstance().getMetrics().optionPopupInnerPadding,
+        renderer.getLineHeight(UI_10_FONT_ID), showTouchDictionarySwitch(), hasClippingRequest_);
+    return layout.clipBtn.width > 0 && x >= layout.clipBtn.x && x < layout.clipBtn.x + layout.clipBtn.width &&
+           y >= layout.clipBtn.y && y < layout.clipBtn.y + layout.clipBtn.height;
+  }
   const int buttonY = modalY_ + modalHeight_ - kDictionarySwitchTouchHeight;
   return hasClippingRequest_ && x >= modalX_ && x < modalX_ + modalWidth_ && y >= buttonY &&
          y < buttonY + kDictionarySwitchTouchHeight;
 }
 
 bool DictionaryDefinitionActivity::modalContains(const int x, const int y) const {
-  const int frameThickness = UITheme::getInstance().getMetrics().popupFrameThickness;
+  const int frameThickness =
+      OrbitTheme::isActive() ? kOrbitModalBorder : UITheme::getInstance().getMetrics().popupFrameThickness;
   return x >= modalX_ - frameThickness && x < modalX_ + modalWidth_ + frameThickness && y >= modalY_ - frameThickness &&
          y < modalY_ + modalHeight_ + frameThickness;
 }
@@ -598,7 +678,8 @@ void DictionaryDefinitionActivity::wrapText() {
     // Keep the modal margin inside the calibrated area and rotated hint gutter.
     modalX_ = safe.x + dialogMargin;
     modalWidth_ = safe.width - dialogMargin * 2;
-    modalHeight_ = safe.height - metrics.verticalSpacing - dialogMargin * 2;
+    modalHeight_ = OrbitTheme::isActive() ? computeOrbitModalMaxHeight(safe, metrics.verticalSpacing, dialogMargin)
+                                          : safe.height - metrics.verticalSpacing - dialogMargin * 2;
     modalY_ = safe.y + (safe.height - modalHeight_) / 2;
 
     const int innerPadding = metrics.optionPopupInnerPadding;
@@ -614,7 +695,8 @@ void DictionaryDefinitionActivity::wrapText() {
   }
 
   const int footerHeight = dictionaryFooterHeight();
-  const int bodyBottom = hasModalBackground() ? modalY_ + modalHeight_ - metrics.optionPopupInnerPadding - footerHeight
+  const int bodyBottomPad = OrbitTheme::isActive() ? metrics.optionPopupTitleGap / 2 : metrics.optionPopupInnerPadding;
+  const int bodyBottom = hasModalBackground() ? modalY_ + modalHeight_ - bodyBottomPad - footerHeight
                                               : safe.y + safe.height - metrics.verticalSpacing - footerHeight;
   linesPerPage = (bodyBottom - bodyStartY) / getLineHeight();
   if (linesPerPage < 1) linesPerPage = 1;
@@ -645,8 +727,9 @@ void DictionaryDefinitionActivity::wrapText() {
 
 void DictionaryDefinitionActivity::drawModalFrame() const {
   const auto metrics = UITheme::getInstance().getMetrics();
-  const int frameThickness = metrics.popupFrameThickness;
-  const int frameRadius = metrics.popupCornerRadius;
+  const bool orbit = OrbitTheme::isActive();
+  const int frameThickness = orbit ? 2 : metrics.popupFrameThickness;
+  const int frameRadius = orbit ? OrbitTheme::kCardRadius : metrics.popupCornerRadius;
 
   if (frameRadius > 0) {
     renderer.fillRoundedRect(modalX_ - frameThickness, modalY_ - frameThickness, modalWidth_ + frameThickness * 2,
@@ -805,12 +888,14 @@ void DictionaryDefinitionActivity::sizeModalForCurrentPage() {
   const auto metrics = UITheme::getInstance().getMetrics();
   const int dialogMargin = metrics.optionPopupDialogSideMargin;
   const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-  const int maxHeight = safe.height - metrics.verticalSpacing - dialogMargin * 2;
+  const int maxHeight = OrbitTheme::isActive() ? computeOrbitModalMaxHeight(safe, metrics.verticalSpacing, dialogMargin)
+                                               : safe.height - metrics.verticalSpacing - dialogMargin * 2;
   const int visibleLines = std::max(1, static_cast<int>(layoutLines.size()));
   const int titleLineHeight = dictionaryTitleHeight();
   const int footerHeight = dictionaryFooterHeight();
-  const int contentHeight = metrics.optionPopupInnerPadding * 2 + titleLineHeight + metrics.optionPopupTitleGap +
-                            visibleLines * getLineHeight() + footerHeight;
+  const int bottomBodyPad = OrbitTheme::isActive() ? metrics.optionPopupTitleGap / 2 : metrics.optionPopupInnerPadding;
+  const int contentHeight = metrics.optionPopupInnerPadding + titleLineHeight + metrics.optionPopupTitleGap +
+                            visibleLines * getLineHeight() + bottomBodyPad + footerHeight;
 
   const int desiredHeight = std::min(maxHeight, contentHeight);
   const int retainedHeight = modalSessionHeight_;
@@ -1583,6 +1668,13 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 #if CROSSINK_APP_CAP_TOUCH
   if (mappedInput.hasTouch()) {
     const Rect close = closeButtonRect();
+    if (OrbitTheme::isActive()) {
+      constexpr int pillSize = 36;
+      const int pillX = close.x + (close.width - pillSize) / 2;
+      const int pillY = close.y + (close.height - pillSize) / 2;
+      OrbitTheme::fillPill(renderer, pillX, pillY, pillSize, pillSize, false);
+      OrbitTheme::drawPill(renderer, pillX, pillY, pillSize, pillSize, true);
+    }
     drawLucideIcon(renderer, icon_close_32, close.x + (close.width - icon_close_32.w) / 2,
                    close.y + (close.height - icon_close_32.h) / 2);
     titleRight = close.x - metrics.optionPopupInnerPadding;
@@ -1671,6 +1763,18 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
     renderBody();
   }
 
+  const bool orbit = OrbitTheme::isActive();
+#if CROSSINK_APP_CAP_TOUCH
+  const bool showSwitch = showTouchDictionarySwitch();
+#else
+  const bool showSwitch = false;
+#endif
+  const OrbitDictFooterLayout orbitFooter =
+      orbit && hasModalBackground()
+          ? computeOrbitDictFooter(modalX_, modalY_, modalWidth_, modalHeight_, metrics.optionPopupInnerPadding,
+                                   renderer.getLineHeight(UI_10_FONT_ID), showSwitch, hasClippingRequest_)
+          : OrbitDictFooterLayout{};
+
   const char* inlineStatusMessage = nullptr;
   if (hasModalBackground() && controller.isLookingUp()) {
     inlineStatusMessage = tr(STR_DICT_LOOKING_UP);
@@ -1681,9 +1785,18 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   }
   if (inlineStatusMessage) {
     const int messageHeight = renderer.getLineHeight(UI_10_FONT_ID) + metrics.optionPopupInnerPadding * 2;
-    const int messageY = modalY_ + (modalHeight_ - messageHeight) / 2;
-    renderer.fillRect(modalX_ + metrics.optionPopupInnerPadding, messageY,
-                      modalWidth_ - metrics.optionPopupInnerPadding * 2, messageHeight, false);
+    int messageY = modalY_ + (modalHeight_ - messageHeight) / 2;
+    if (orbit && orbitFooter.separatorY > 0) {
+      messageY = std::min(messageY, orbitFooter.separatorY - messageHeight - kOrbitFooterDividerGap);
+      messageY = std::max(messageY, headerRect.y + headerRect.height + kOrbitFooterDividerGap);
+    }
+    const Rect msgRect{modalX_ + metrics.optionPopupInnerPadding, messageY,
+                       modalWidth_ - metrics.optionPopupInnerPadding * 2, messageHeight};
+    if (orbit) {
+      OrbitTheme::drawCard(renderer, msgRect, OrbitTheme::kTileRadius, 2, false);
+    } else {
+      renderer.fillRect(msgRect.x, msgRect.y, msgRect.width, msgRect.height, false);
+    }
     renderer.drawCenteredText(UI_10_FONT_ID, messageY + metrics.optionPopupInnerPadding, inlineStatusMessage);
   }
 
@@ -1691,57 +1804,101 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
 
   char pageInfo[16] = {};
   if (!isWordSelectMode && totalPages > 1) {
-    snprintf(pageInfo, sizeof(pageInfo), "%d/%d", currentPage + 1, totalPages);
+    snprintf(pageInfo, sizeof(pageInfo), orbit ? "%d / %d" : "%d/%d", currentPage + 1, totalPages);
   }
 
   if (hasModalBackground()) {
     const int innerPadding = metrics.optionPopupInnerPadding;
     const int footerLineHeight = renderer.getLineHeight(UI_10_FONT_ID);
+    if (orbit) {
+      renderer.drawLine(modalX_ + innerPadding, orbitFooter.separatorY, modalX_ + modalWidth_ - innerPadding,
+                        orbitFooter.separatorY, true);
+      const int pageWidth = renderer.getTextWidth(UI_10_FONT_ID, pageInfo, EpdFontFamily::BOLD);
+      const int pageReserve = pageWidth > 0 ? pageWidth + innerPadding : 0;
+      constexpr int chipPadX = 8;
+      const int chipH = orbitFooter.metaHeight;
+      const int maxChipTextW = std::max(0, modalWidth_ - innerPadding * 2 - pageReserve - chipPadX * 2);
+      const int metaTextY = orbitFooter.metaY + (chipH - footerLineHeight) / 2;
+      char nameBuf[96];
+      const char* fittedName =
+          OrbitTheme::fitText(renderer, UI_10_FONT_ID, dictionaryName_.c_str(), maxChipTextW, nameBuf, sizeof(nameBuf));
+      if (fittedName[0] != '\0') {
+        const int nameW = renderer.getTextWidth(UI_10_FONT_ID, fittedName);
+        const int chipW = nameW + chipPadX * 2;
+        OrbitTheme::fillPill(renderer, modalX_ + innerPadding, orbitFooter.metaY, chipW, chipH, false);
+        OrbitTheme::drawPill(renderer, modalX_ + innerPadding, orbitFooter.metaY, chipW, chipH, true);
+        renderer.drawText(UI_10_FONT_ID, modalX_ + innerPadding + chipPadX, metaTextY, fittedName);
+      }
+      if (pageInfo[0]) {
+        renderer.drawText(UI_10_FONT_ID, modalX_ + modalWidth_ - innerPadding - pageWidth, metaTextY, pageInfo, true,
+                          EpdFontFamily::BOLD);
+      }
+    } else {
 #if CROSSINK_APP_CAP_TOUCH
-    const int switchButtonHeight =
-        showTouchDictionarySwitch() ? kDictionarySwitchTouchHeight * (hasClippingRequest_ ? 2 : 1) : 0;
+      const int switchButtonHeight = showSwitch ? kDictionarySwitchTouchHeight * (hasClippingRequest_ ? 2 : 1) : 0;
 #else
-    constexpr int switchButtonHeight = 0;
+      constexpr int switchButtonHeight = 0;
 #endif
-    const int footerY = modalY_ + modalHeight_ - switchButtonHeight - innerPadding - footerLineHeight;
-    const int separatorY = footerY - metrics.optionPopupTitleGap / 2;
-    const int footerBottom = modalY_ + modalHeight_ - switchButtonHeight;
-    const int dictionaryNameY = separatorY + (footerBottom - separatorY - footerLineHeight) / 2;
-    renderer.drawLine(modalX_, separatorY, modalX_ + modalWidth_, separatorY, true);
-    const int pageWidth = renderer.getTextWidth(UI_10_FONT_ID, pageInfo);
-    const int pageReserve = pageWidth > 0 ? pageWidth + innerPadding : 0;
-    const auto visibleName = renderer.truncatedText(UI_10_FONT_ID, dictionaryName_.c_str(),
-                                                    std::max(0, modalWidth_ - innerPadding * 2 - pageReserve));
-    renderer.drawText(UI_10_FONT_ID, modalX_ + innerPadding, dictionaryNameY, visibleName.c_str());
-    renderer.drawText(UI_10_FONT_ID, modalX_ + modalWidth_ - innerPadding - pageWidth, dictionaryNameY, pageInfo);
+      const int footerY = modalY_ + modalHeight_ - switchButtonHeight - innerPadding - footerLineHeight;
+      const int separatorY = footerY - metrics.optionPopupTitleGap / 2;
+      const int footerBottom = modalY_ + modalHeight_ - switchButtonHeight;
+      const int dictionaryNameY = separatorY + (footerBottom - separatorY - footerLineHeight) / 2;
+      renderer.drawLine(modalX_, separatorY, modalX_ + modalWidth_, separatorY, true);
+      const int pageWidth = renderer.getTextWidth(UI_10_FONT_ID, pageInfo);
+      const int pageReserve = pageWidth > 0 ? pageWidth + innerPadding : 0;
+      const auto visibleName = renderer.truncatedText(UI_10_FONT_ID, dictionaryName_.c_str(),
+                                                      std::max(0, modalWidth_ - innerPadding * 2 - pageReserve));
+      renderer.drawText(UI_10_FONT_ID, modalX_ + innerPadding, dictionaryNameY, visibleName.c_str());
+      renderer.drawText(UI_10_FONT_ID, modalX_ + modalWidth_ - innerPadding - pageWidth, dictionaryNameY, pageInfo);
+    }
   } else if (pageInfo[0]) {
     const auto safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-    renderer.drawText(SMALL_FONT_ID,
-                      renderer.getScreenWidth() - rightPadding - renderer.getTextWidth(SMALL_FONT_ID, pageInfo),
-                      safe.y + safe.height - metrics.verticalSpacing - renderer.getLineHeight(SMALL_FONT_ID), pageInfo);
+    const int textW =
+        renderer.getTextWidth(SMALL_FONT_ID, pageInfo, orbit ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+    const int textY = safe.y + safe.height - metrics.verticalSpacing - renderer.getLineHeight(SMALL_FONT_ID);
+    if (orbit) {
+      constexpr int padX = 10;
+      const int pillH = renderer.getLineHeight(SMALL_FONT_ID) + 6;
+      const int pillW = textW + padX * 2;
+      const int pillX = renderer.getScreenWidth() - rightPadding - pillW;
+      const int pillY = textY - 3;
+      OrbitTheme::fillPill(renderer, pillX, pillY, pillW, pillH, false);
+      OrbitTheme::drawPill(renderer, pillX, pillY, pillW, pillH, true);
+      renderer.drawText(SMALL_FONT_ID, pillX + padX, textY, pageInfo, true, EpdFontFamily::BOLD);
+    } else {
+      renderer.drawText(SMALL_FONT_ID, renderer.getScreenWidth() - rightPadding - textW, textY, pageInfo);
+    }
   }
 
 #if CROSSINK_APP_CAP_TOUCH
   if (!isWordSelectMode && showTouchDictionarySwitch()) {
-    const Rect buttonRect{modalX_,
-                          modalY_ + modalHeight_ - kDictionarySwitchTouchHeight * (hasClippingRequest_ ? 2 : 1),
-                          modalWidth_, kDictionarySwitchTouchHeight};
-    renderer.drawLine(buttonRect.x, buttonRect.y, buttonRect.x + buttonRect.width, buttonRect.y, true);
     const char* label = tr(STR_SWITCH_DICTIONARY);
-    const int labelX =
-        buttonRect.x + (buttonRect.width - renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD)) / 2;
-    const int labelY = buttonRect.y + (buttonRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-    renderer.drawText(UI_10_FONT_ID, labelX, labelY, label, true, EpdFontFamily::BOLD);
-    if (hasClippingRequest_) {
-      const Rect clippingRect{modalX_, modalY_ + modalHeight_ - kDictionarySwitchTouchHeight, modalWidth_,
-                              kDictionarySwitchTouchHeight};
-      renderer.drawLine(clippingRect.x, clippingRect.y, clippingRect.x + clippingRect.width, clippingRect.y, true);
-      const char* clippingLabel = tr(STR_SAVE_CLIPPING);
-      const int clippingLabelX =
-          clippingRect.x +
-          (clippingRect.width - renderer.getTextWidth(UI_10_FONT_ID, clippingLabel, EpdFontFamily::BOLD)) / 2;
-      const int clippingLabelY = clippingRect.y + (clippingRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
-      renderer.drawText(UI_10_FONT_ID, clippingLabelX, clippingLabelY, clippingLabel, true, EpdFontFamily::BOLD);
+    if (orbit) {
+      OrbitTheme::drawPillButton(renderer, orbitFooter.switchBtn, label, UI_10_FONT_ID, false, false, nullptr);
+      if (hasClippingRequest_) {
+        OrbitTheme::drawPillButton(renderer, orbitFooter.clipBtn, tr(STR_SAVE_CLIPPING), UI_10_FONT_ID, true, false,
+                                   nullptr);
+      }
+    } else {
+      const Rect buttonRect{modalX_,
+                            modalY_ + modalHeight_ - kDictionarySwitchTouchHeight * (hasClippingRequest_ ? 2 : 1),
+                            modalWidth_, kDictionarySwitchTouchHeight};
+      renderer.drawLine(buttonRect.x, buttonRect.y, buttonRect.x + buttonRect.width, buttonRect.y, true);
+      const int labelX =
+          buttonRect.x + (buttonRect.width - renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD)) / 2;
+      const int labelY = buttonRect.y + (buttonRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
+      renderer.drawText(UI_10_FONT_ID, labelX, labelY, label, true, EpdFontFamily::BOLD);
+      if (hasClippingRequest_) {
+        const Rect clippingRect{modalX_, modalY_ + modalHeight_ - kDictionarySwitchTouchHeight, modalWidth_,
+                                kDictionarySwitchTouchHeight};
+        renderer.drawLine(clippingRect.x, clippingRect.y, clippingRect.x + clippingRect.width, clippingRect.y, true);
+        const char* clippingLabel = tr(STR_SAVE_CLIPPING);
+        const int clippingLabelX =
+            clippingRect.x +
+            (clippingRect.width - renderer.getTextWidth(UI_10_FONT_ID, clippingLabel, EpdFontFamily::BOLD)) / 2;
+        const int clippingLabelY = clippingRect.y + (clippingRect.height - renderer.getLineHeight(UI_10_FONT_ID)) / 2;
+        renderer.drawText(UI_10_FONT_ID, clippingLabelX, clippingLabelY, clippingLabel, true, EpdFontFamily::BOLD);
+      }
     }
   }
 #endif

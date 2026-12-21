@@ -52,4 +52,7 @@ void drawUpdateOffer(const GfxRenderer& renderer, const Rect& screen, const Them
 void drawFailure(const GfxRenderer& renderer, const Rect& screen, const ThemeMetrics& metrics, int top,
                  const char* message);
 
+void drawMessageCard(const GfxRenderer& renderer, const Rect& screen, const ThemeMetrics& metrics, int top,
+                     const char* title, const char* subtitle = nullptr, bool subtitleBold = false);
+
 }  // namespace BookOrbitSyncScreens

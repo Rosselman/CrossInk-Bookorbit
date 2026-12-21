@@ -17,6 +17,7 @@
 #include "components/UITheme.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/syncIcons.h"
+#include "components/themes/OrbitTheme.h"
 #include "fontIds.h"
 
 namespace {
@@ -291,6 +292,14 @@ void drawStatCell(const GfxRenderer& renderer, const int x, const int w, const i
 
 void drawSectionCard(const GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* title,
                      const StatsLayout& layout) {
+  if (OrbitTheme::isActive()) {
+    OrbitTheme::drawCard(renderer, Rect{x, y, w, h}, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+    renderer.fillRect(x + 12, y + layout.sectionTitleH, std::max(0, w - 24), 1, true);
+    OrbitTheme::drawFittedText(renderer, layout.sectionTitleFontId, x + 12,
+                               y + (layout.sectionTitleH - renderer.getLineHeight(layout.sectionTitleFontId)) / 2,
+                               title, std::max(0, w - 24), true, true);
+    return;
+  }
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.sectionTitleH, x + w, y + layout.sectionTitleH);
   drawCenteredLabel(renderer, layout.sectionTitleFontId, x, w,
@@ -325,6 +334,12 @@ void drawHorizontalBars(GfxRenderer& renderer, const int x, const int y, const i
   const int labelColumnW = std::max(layout.chartLabelW, labelLeftPadding + maxLabelW + labelRightPadding);
   const int barX = x + labelColumnW + barLeftGap;
   const int barW = std::max(0, w - labelColumnW - barLeftGap - rightPadding);
+  const bool orbit = OrbitTheme::isActive();
+  if (orbit && N > 0) {
+    const int firstBarY = contentTop + (rowContentH - layout.barH) / 2;
+    const int lastBarBottom = contentTop + static_cast<int>(N - 1) * rowStride + (rowContentH + layout.barH) / 2 - 1;
+    renderer.drawLine(barX, firstBarY, barX, lastBarBottom, true);
+  }
   for (size_t i = 0; i < N; ++i) {
     const int rowTop = contentTop + static_cast<int>(i) * rowStride;
     const int labelY = rowTop + (rowContentH - labelLineH) / 2;
@@ -332,7 +347,12 @@ void drawHorizontalBars(GfxRenderer& renderer, const int x, const int y, const i
     renderer.drawText(layout.chartLabelFontId, x + labelLeftPadding, labelY, I18N.get(labels[i]));
     if (maxValue > 0 && values[i] > 0) {
       const int fillW = std::max(2, static_cast<int>((static_cast<uint64_t>(barW) * values[i]) / maxValue));
-      renderer.fillRect(barX, barY, fillW, layout.barH, true);
+      if (orbit && values[i] != maxValue) {
+        renderer.fillRectDither(barX, barY, fillW, layout.barH, Color::DarkGray);
+        renderer.drawRect(barX, barY, fillW, layout.barH, true);
+      } else {
+        renderer.fillRect(barX, barY, fillW, layout.barH, true);
+      }
     }
   }
 }
@@ -341,12 +361,31 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
                           const std::string& bookTitle, const BookReadingStats& stats, const float progressPercent,
                           const bool hasEstimatedTimeLeft, const uint32_t estimatedTimeLeftSeconds,
                           const StatsLayout& layout) {
-  renderer.drawRect(x, y, w, h);
-  renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
-  const std::string visibleTitle =
-      renderer.truncatedText(renderer.filenameFontId(UI_10_FONT_ID), bookTitle.c_str(), w - 20, EpdFontFamily::BOLD);
-  drawCenteredLabel(renderer, renderer.filenameFontId(UI_10_FONT_ID), x, w,
-                    y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, visibleTitle.c_str(), true);
+  const int titleFontId = renderer.filenameFontId(UI_10_FONT_ID);
+  if (OrbitTheme::isActive()) {
+    OrbitTheme::drawCard(renderer, Rect{x, y, w, h}, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+    renderer.fillRect(x + 12, y + layout.topCardTitleH, std::max(0, w - 24), 1, true);
+    int maxTitleW = std::max(0, w - 24);
+    if (progressPercent >= 0.0f) {
+      constexpr int kProgressBarH = 8;
+      const int barW = std::min(108, w / 3);
+      const int barX = x + w - 12 - barW;
+      OrbitTheme::drawProgressBar(renderer, barX, y + (layout.topCardTitleH - kProgressBarH) / 2, barW, kProgressBarH,
+                                  progressPercent / 100.0f, true);
+      maxTitleW = std::max(0, barX - 10 - (x + 12));
+    }
+    OrbitTheme::drawFittedText(renderer, titleFontId, x + 12,
+                               y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2,
+                               bookTitle.c_str(), maxTitleW, true, true);
+  } else {
+    renderer.drawRect(x, y, w, h);
+    renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
+    const std::string visibleTitle =
+        renderer.truncatedText(titleFontId, bookTitle.c_str(), w - 20, EpdFontFamily::BOLD);
+    drawCenteredLabel(renderer, titleFontId, x, w,
+                      y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, visibleTitle.c_str(),
+                      true);
+  }
 
   const bool showRtcStats = shouldShowRtcBasedStats();
   const int thirdW = w / 3;
@@ -446,11 +485,19 @@ void formatDailyDuration(const uint32_t seconds, char* buf, const size_t len) {
 void drawGlobalStatsCard(GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* title,
                          const GlobalReadingStats& stats, const StatsLayout& layout,
                          const DailyReadingStats::Summary* daily = nullptr) {
-  renderer.drawRect(x, y, w, h);
-  renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
+  if (OrbitTheme::isActive()) {
+    OrbitTheme::drawCard(renderer, Rect{x, y, w, h}, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+    renderer.fillRect(x + 12, y + layout.topCardTitleH, std::max(0, w - 24), 1, true);
+    OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, x + 12,
+                               y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, title,
+                               std::max(0, w - 24), true, true);
+  } else {
+    renderer.drawRect(x, y, w, h);
+    renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
+    drawCenteredLabel(renderer, UI_10_FONT_ID, x, w,
+                      y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, title, true);
+  }
   const bool showRtcStats = shouldShowRtcBasedStats();
-  drawCenteredLabel(renderer, UI_10_FONT_ID, x, w,
-                    y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, title, true);
 
   const int thirdW = w / 3;
   const int halfW = w / 2;
@@ -522,10 +569,15 @@ void drawDateField(const GfxRenderer& renderer, const int x, const int y, const 
   if (touchTarget >= 0) {
     TouchRegistry::getInstance().add(Rect(x, y, w, h), touchTarget, TouchRegistry::Item);
   }
-  renderer.fillRectDither(x, y, w, h, selected ? Color::LightGray : Color::White);
-  renderer.drawRect(x, y, w, h, true);
-  if (selected) {
-    renderer.drawRect(x + 1, y + 1, w - 2, h - 2, true);
+  if (OrbitTheme::isActive()) {
+    OrbitTheme::drawCard(renderer, Rect{x, y, w, h}, 8, 1, false);
+    if (selected) OrbitTheme::drawFocusRing(renderer, Rect{x, y, w, h}, 8, 2, true);
+  } else {
+    renderer.fillRectDither(x, y, w, h, selected ? Color::LightGray : Color::White);
+    renderer.drawRect(x, y, w, h, true);
+    if (selected) {
+      renderer.drawRect(x + 1, y + 1, w - 2, h - 2, true);
+    }
   }
   drawCenteredLabel(renderer, UI_12_FONT_ID, x, w, y + 5, text);
 }
@@ -533,7 +585,11 @@ void drawDateField(const GfxRenderer& renderer, const int x, const int y, const 
 void drawDateAdjustButton(const GfxRenderer& renderer, const int x, const int y, const int size,
                           const freeink::Icon& icon, const int touchTarget) {
   TouchRegistry::getInstance().add(Rect(x, y, size, size), touchTarget, TouchRegistry::Item);
-  renderer.drawRect(x, y, size, size, true);
+  if (OrbitTheme::isActive()) {
+    OrbitTheme::drawCard(renderer, Rect{x, y, size, size}, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+  } else {
+    renderer.drawRect(x, y, size, size, true);
+  }
   const freeink::ui::BitmapRef bitmap{icon.bits, icon.w, icon.h, freeink::ui::BitmapFormat::Mask1, true};
   freeink::ui::forEachBitmapPixel(
       freeink::ui::Rect{static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(size),
@@ -800,7 +856,12 @@ void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* ma
                                                           safe.width - 80, EpdFontFamily::BOLD);
   drawCenteredLabel(renderer, renderer.filenameFontId(UI_12_FONT_ID), safe.x, safe.width, titleY, visibleTitle.c_str(),
                     true);
-  renderer.drawRect(cardX, cardY, cardW, cardH);
+  if (OrbitTheme::isActive()) {
+    OrbitTheme::drawCard(renderer, Rect{cardX, cardY, cardW, cardH}, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth,
+                         false);
+  } else {
+    renderer.drawRect(cardX, cardY, cardW, cardH);
+  }
 
   const int sectionGap = std::min(104, cardH - 126);
   const int row1Y = cardY + 66;

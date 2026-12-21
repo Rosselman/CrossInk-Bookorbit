@@ -41,6 +41,7 @@
 #include "components/TouchActionButtons.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
+#include "components/themes/OrbitTheme.h"
 #include "components/themes/bookorbit/BookOrbitHomeCovers.h"
 #include "fontIds.h"
 #include "network/SavedWifiConnect.h"
@@ -817,12 +818,18 @@ void BookOrbitSyncActivity::render(RenderLock&&) {
   }
 
   const int top = screen.y + screen.height / 2 - 40;
+  const bool orbit = OrbitTheme::isActive();
   switch (state) {
     case NO_CREDENTIALS:
-      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_NO_CREDENTIALS_MSG), true,
-                                EpdFontFamily::BOLD);
-      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top + 40, tr(STR_BOOKORBIT_SETUP_HINT), true,
-                                EpdFontFamily::BOLD);
+      if (orbit) {
+        BookOrbitSyncScreens::drawMessageCard(renderer, screen, metrics, top, tr(STR_NO_CREDENTIALS_MSG),
+                                              tr(STR_BOOKORBIT_SETUP_HINT), true);
+      } else {
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_NO_CREDENTIALS_MSG), true,
+                                  EpdFontFamily::BOLD);
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top + 40, tr(STR_BOOKORBIT_SETUP_HINT), true,
+                                  EpdFontFamily::BOLD);
+      }
       drawHints();
       break;
     case SYNCING:
@@ -834,8 +841,14 @@ void BookOrbitSyncActivity::render(RenderLock&&) {
       renderResult(screen, metrics, header.y + header.height + metrics.verticalSpacing);
       break;
     case NO_REMOTE_PROGRESS:
-      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_NO_REMOTE_MSG), true, EpdFontFamily::BOLD);
-      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top + 40, tr(STR_UPLOAD_PROMPT));
+      if (orbit) {
+        BookOrbitSyncScreens::drawMessageCard(renderer, screen, metrics, top, tr(STR_NO_REMOTE_MSG),
+                                              tr(STR_UPLOAD_PROMPT), false);
+      } else {
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_NO_REMOTE_MSG), true,
+                                  EpdFontFamily::BOLD);
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top + 40, tr(STR_UPLOAD_PROMPT));
+      }
       if (mappedInput.hasTouch()) {
         const auto actions = BookOrbitSyncScreens::noRemoteProgressActionLayout(screen, metrics);
         const char* actionLabels[] = {tr(STR_UPLOAD), tr(STR_CANCEL)};
@@ -844,13 +857,21 @@ void BookOrbitSyncActivity::render(RenderLock&&) {
       drawHints(tr(STR_UPLOAD));
       break;
     case SYNC_COMPLETE:
-      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_ALREADY_SYNCED), true,
-                                EpdFontFamily::BOLD);
+      if (orbit) {
+        BookOrbitSyncScreens::drawMessageCard(renderer, screen, metrics, top, tr(STR_ALREADY_SYNCED));
+      } else {
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_ALREADY_SYNCED), true,
+                                  EpdFontFamily::BOLD);
+      }
       drawHints();
       break;
     case UPLOAD_COMPLETE:
-      UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_UPLOAD_SUCCESS), true,
-                                EpdFontFamily::BOLD);
+      if (orbit) {
+        BookOrbitSyncScreens::drawMessageCard(renderer, screen, metrics, top, tr(STR_UPLOAD_SUCCESS));
+      } else {
+        UITheme::drawCenteredText(renderer, screen, UI_10_FONT_ID, top, tr(STR_UPLOAD_SUCCESS), true,
+                                  EpdFontFamily::BOLD);
+      }
       drawHints();
       break;
     case SYNC_FAILED:

@@ -10,6 +10,7 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
+#include "components/themes/OrbitTheme.h"
 #include "network/ReadingSyncUpload.h"
 #include "sync/BookSyncFile.h"
 #include "sync/SyncPending.h"
@@ -22,18 +23,25 @@ void drawPageIndicators(const GfxRenderer& renderer, const int currentPage, cons
     return;
   }
 
-  constexpr int kDotSize = 8;
-  constexpr int kDotSpacing = 6;
+  const bool orbit = OrbitTheme::isActive();
+  const int dotSize = orbit ? 9 : 8;
+  const int dotSpacing = orbit ? 7 : 6;
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const int totalDotWidth = totalPages * kDotSize + (totalPages - 1) * kDotSpacing;
+  const int totalDotWidth = totalPages * dotSize + (totalPages - 1) * dotSpacing;
   const int dotsStartX = (renderer.getScreenWidth() - totalDotWidth) / 2;
   const int dotY = renderer.getScreenHeight() - UITheme::getButtonHintsReserve(renderer) - metrics.verticalSpacing - 4;
   for (int pageIndex = 0; pageIndex < totalPages; ++pageIndex) {
-    const int dotX = dotsStartX + pageIndex * (kDotSize + kDotSpacing);
-    if (pageIndex == currentPage) {
-      renderer.fillRect(dotX, dotY, kDotSize, kDotSize, true);
+    const int dotX = dotsStartX + pageIndex * (dotSize + dotSpacing);
+    if (orbit) {
+      if (pageIndex == currentPage) {
+        OrbitTheme::fillPill(renderer, dotX, dotY, dotSize, dotSize, true);
+      } else {
+        OrbitTheme::drawPill(renderer, dotX, dotY, dotSize, dotSize, true);
+      }
+    } else if (pageIndex == currentPage) {
+      renderer.fillRect(dotX, dotY, dotSize, dotSize, true);
     } else {
-      renderer.drawRect(dotX, dotY, kDotSize, kDotSize, true);
+      renderer.drawRect(dotX, dotY, dotSize, dotSize, true);
     }
   }
 }

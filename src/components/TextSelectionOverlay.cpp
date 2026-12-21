@@ -9,6 +9,7 @@
 
 #include "UIScale.h"
 #include "UITheme.h"
+#include "components/themes/OrbitTheme.h"
 #include "icons/selectionIcons.h"
 
 namespace TextSelectionOverlay {
@@ -241,15 +242,19 @@ void draw(const GfxRenderer& renderer, const Layout& layout, const bool showActi
   if (!showActions || layout.bar.empty()) return;
 
   const auto& bar = layout.bar;
-  ui.target.fill(bar, white, kRadius);
-  ui.target.stroke(bar, black, kBorderWidth, kRadius);
+  const uint8_t radius = OrbitTheme::isActive() ? static_cast<uint8_t>(OrbitTheme::kCardRadius) : kRadius;
+  ui.target.fill(bar, white, radius);
+  ui.target.stroke(bar, black, kBorderWidth, radius);
   if (layout.showPointer) {
     // The outline triangle starts inside the border; the white inner triangle
     // then erases that stretch of border so the outline runs unbroken.
     const int direction = layout.pointerUp ? -1 : 1;
     const int baseY = (layout.pointerUp ? bar.y : bar.bottom()) - direction * kBorderWidth;
     const int tipY = (layout.pointerUp ? bar.y : bar.bottom()) + direction * kPointerHeight;
-    const int px = layout.pointerX;
+    int px = layout.pointerX;
+    if (OrbitTheme::isActive() && bar.width >= 2 * (radius + kPointerHalfWidth)) {
+      px = std::clamp(px, bar.x + radius + kPointerHalfWidth, bar.right() - radius - kPointerHalfWidth);
+    }
     const auto point = [](const int x, const int y) {
       return fui::Point{static_cast<int16_t>(x), static_cast<int16_t>(y)};
     };
