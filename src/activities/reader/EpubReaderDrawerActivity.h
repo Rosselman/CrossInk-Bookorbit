@@ -25,6 +25,12 @@
 #include "components/OptionPopup.h"
 #endif
 
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+namespace OrbitTheme {
+struct ListRowSpec;
+}
+#endif
+
 class EpubReaderDrawerActivity final : public Activity {
  public:
 #ifdef SIMULATOR
@@ -247,8 +253,21 @@ class EpubReaderDrawerActivity final : public Activity {
   bool samplePreviewBesideControls() const;
   void renderPreviewUnavailable();
   void renderSamplePreviewText(const ReaderSettingsDraft& settings, int fontId);
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  using OrbitRowFiller = void (*)(const EpubReaderDrawerActivity* self, int index, OrbitTheme::ListRowSpec& spec,
+                                  char* valBuf, size_t valBufSize);
+#endif
+
   void buildTabBar(UiApp::ScreenType& screen, freeink::ui::Rect rect, bool drawBottomRule);
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  void buildOrbitTabBar(UiApp::ScreenType& screen, freeink::ui::Rect rect, bool drawBottomRule);
+#endif
   void buildPaneHeader(UiApp::ScreenType& screen);
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  void buildOrbitPaneHeader(UiApp::ScreenType& screen);
+  void buildOrbitGroupedList(UiApp::ScreenType& screen, int total, int16_t rowHeight, int16_t& topIndex,
+                             OrbitRowFiller fillRow);
+#endif
   void buildRows(UiApp::ScreenType& screen);
   void buildSimplePane(UiApp::ScreenType& screen);
   void buildCharacterSpacingPane(UiApp::ScreenType& screen);
@@ -261,6 +280,9 @@ class EpubReaderDrawerActivity final : public Activity {
   // ., OK; Percent only enables "."). There is no separate Confirm button; button
   // devices move focus through the grid and press Confirm on OK.
   void buildDrawerKeypad(UiApp::ScreenType& screen, bool allowDecimal, const char* value);
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  void buildOrbitDrawerKeypad(UiApp::ScreenType& screen, bool allowDecimal, const char* value);
+#endif
   void buildAutoPageTurnPane(UiApp::ScreenType& screen);
   void buildConfirmButton(UiApp::ScreenType& screen);
   void buildDictionaryPane(UiApp::ScreenType& screen);

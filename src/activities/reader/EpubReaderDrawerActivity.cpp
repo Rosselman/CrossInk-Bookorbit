@@ -47,6 +47,9 @@
 #include "components/icons/keyboardIcons.h"
 #include "components/icons/listIcons.h"
 #include "components/icons/touchHeaderIcons.h"
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+#include "components/themes/OrbitTheme.h"
+#endif
 #include "fontIds.h"
 #include "util/Dictionary.h"
 #include "util/DictionaryRegistry.h"
@@ -77,6 +80,56 @@ constexpr int16_t BACK_ICON_VISIBLE_LEFT_INSET = 7;
 constexpr int16_t BACK_ICON_SIZE = 32;
 constexpr int16_t BACK_CARET_HIT_WIDTH = 64;
 constexpr int LANDSCAPE_ROOT_ROWS = 4;
+
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+constexpr int16_t ORBIT_LIST_CARD_PAD_Y = 4;
+constexpr int16_t ORBIT_LIST_GAP_Y = 8;
+constexpr int16_t ORBIT_LIST_MAX_ROW_H = 52;
+constexpr int16_t ORBIT_SCROLLBAR_LANE_W = 10;
+constexpr int16_t ORBIT_SLIDER_ROW_H = 38;
+constexpr int16_t ORBIT_STEP_PILL_W = 40;
+constexpr int16_t ORBIT_STEP_PILL_H = 32;
+constexpr int16_t ORBIT_SLIDER_DIVIDER_GAP = 13;
+
+bool isOrbitListPane(const ReaderDrawerPane pane) {
+  switch (pane) {
+    case ReaderDrawerPane::Root:
+    case ReaderDrawerPane::ReaderFont:
+    case ReaderDrawerPane::DictionaryFont:
+    case ReaderDrawerPane::Dictionary:
+    case ReaderDrawerPane::FontFamily:
+    case ReaderDrawerPane::EnumOptions:
+#if CROSSINK_SCALABLE_FONTS
+    case ReaderDrawerPane::TtfRendering:
+#endif
+      return true;
+    default:
+      return false;
+  }
+}
+
+int16_t orbitListRowHeight(const fui::ThemeTokens& theme, const bool buttonDevice) {
+  if (buttonDevice) return uiListRowHeight(theme, UiListRowType::SingleLine);
+  return std::min<int16_t>(theme.rowHeight, std::max<int16_t>(theme.minTouchSize, ORBIT_LIST_MAX_ROW_H));
+}
+
+inline fui::Rect toFuiRect(const Rect& r) {
+  return fui::Rect{static_cast<int16_t>(r.x), static_cast<int16_t>(r.y), static_cast<int16_t>(r.width),
+                   static_cast<int16_t>(r.height)};
+}
+
+inline Rect toOrbitRect(const fui::Rect& r) { return Rect{r.x, r.y, r.width, r.height}; }
+
+void drawDimMask(const GfxRenderer& renderer, const Rect& rect) {
+  if (rect.width <= 4 || rect.height <= 2) return;
+  static constexpr uint8_t dimMask[] = {0x80, 0x40};
+  fui::GfxRendererTarget target(renderer);
+  target.bitmap(fui::Rect{static_cast<int16_t>(rect.x + 2), static_cast<int16_t>(rect.y + 1),
+                          static_cast<int16_t>(rect.width - 4), static_cast<int16_t>(rect.height - 2)},
+                fui::BitmapRef{dimMask, 2, 2, fui::BitmapFormat::BW1}, fui::BitmapMode::Tile,
+                fui::Paint::solid(fui::Color::White));
+}
+#endif
 // Sentinel ACTION_KEYPAD_KEY values for the grid's two non-digit keys; digits use
 // their own 0-9 value. Backspace is a separate button (ACTION_KEYPAD_BACKSPACE),
 // not a grid key, so it does not need a sentinel here.
@@ -336,17 +389,41 @@ void drawButtonSliderStepHints(fui::Screen<MaxInteractions>& screen, const int f
   screen.target().text(screen.takeTop(lineHeight), line, hint);
 }
 
-template <size_t MaxInteractions>
-void drawDualReaderSliderRows(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& first,
-                              const ReaderSliderRowProps& second, const bool showButtonHints) {
-  const int16_t bottomPadding = screen.theme().spaceSm;
+void drawDualButtonSliderHints(fui::Screen<48>& screen) {
   const fui::TextStyle hint = ReaderSliderHints::style(screen.theme());
   char frontHint[64] = {};
   char sideHint[64] = {};
   const int16_t hintGap = screen.theme().spaceMd;
   const int16_t hintColumnWidth = std::max<int16_t>(0, static_cast<int16_t>((screen.body().width - hintGap) / 2));
+  std::snprintf(frontHint, sizeof(frontHint), "%s: +/- 1", tr(STR_FRONT_BUTTONS));
+  std::snprintf(sideHint, sizeof(sideHint), "%s: +/- 5", tr(STR_SIDE_BUTTONS));
+  const bool inlineHints = screen.target().measureText(hint.font, frontHint, hint).width <= hintColumnWidth &&
+                           screen.target().measureText(hint.font, sideHint, hint).width <= hintColumnWidth;
+  const int16_t hintLineHeight = screen.target().lineHeight(hint.font);
+  const fui::Rect hintRow = screen.takeTop(hintLineHeight);
+  if (inlineHints) {
+    screen.target().text(fui::Rect{hintRow.x, hintRow.y, hintColumnWidth, hintRow.height}, frontHint, hint);
+    screen.target().text(fui::Rect{static_cast<int16_t>(hintRow.x + hintColumnWidth + hintGap), hintRow.y,
+                                   static_cast<int16_t>(hintRow.width - hintColumnWidth - hintGap), hintRow.height},
+                         sideHint, hint);
+  } else {
+    screen.target().text(hintRow, frontHint, hint);
+    screen.spacer(screen.theme().spaceSm);
+    screen.target().text(screen.takeTop(hintLineHeight), sideHint, hint);
+  }
+}
+
+template <size_t MaxInteractions>
+void drawDualReaderSliderRows(fui::Screen<MaxInteractions>& screen, const ReaderSliderRowProps& first,
+                              const ReaderSliderRowProps& second, const bool showButtonHints) {
+  const int16_t bottomPadding = screen.theme().spaceSm;
+  const fui::TextStyle hint = ReaderSliderHints::style(screen.theme());
+  const int16_t hintGap = screen.theme().spaceMd;
+  const int16_t hintColumnWidth = std::max<int16_t>(0, static_cast<int16_t>((screen.body().width - hintGap) / 2));
   bool inlineHints = false;
   if (showButtonHints) {
+    char frontHint[64] = {};
+    char sideHint[64] = {};
     std::snprintf(frontHint, sizeof(frontHint), "%s: +/- 1", tr(STR_FRONT_BUTTONS));
     std::snprintf(sideHint, sizeof(sideHint), "%s: +/- 5", tr(STR_SIDE_BUTTONS));
     inlineHints = screen.target().measureText(hint.font, frontHint, hint).width <= hintColumnWidth &&
@@ -370,20 +447,159 @@ void drawDualReaderSliderRows(fui::Screen<MaxInteractions>& screen, const Reader
   if (showButtonHints) {
     screen.spacer(static_cast<int16_t>(remaining - topInset - betweenRows));
     screen.spacer(screen.theme().spaceSm);
-    const fui::Rect hintRow = screen.takeTop(hintLineHeight);
-    if (inlineHints) {
-      screen.target().text(fui::Rect{hintRow.x, hintRow.y, hintColumnWidth, hintRow.height}, frontHint, hint);
-      screen.target().text(fui::Rect{static_cast<int16_t>(hintRow.x + hintColumnWidth + hintGap), hintRow.y,
-                                     static_cast<int16_t>(hintRow.width - hintColumnWidth - hintGap), hintRow.height},
-                           sideHint, hint);
-    } else {
-      screen.target().text(hintRow, frontHint, hint);
-      screen.spacer(screen.theme().spaceSm);
-      screen.target().text(screen.takeTop(hintLineHeight), sideHint, hint);
-    }
+    drawDualButtonSliderHints(screen);
   }
   screen.spacer(bottomPadding);
 }
+
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+int16_t orbitSliderBlockHeight(const GfxRenderer& renderer, const bool showScale,
+                               const int16_t sliderRowH = ORBIT_SLIDER_ROW_H) {
+  const int ui10Lh = renderer.getLineHeight(UI_10_FONT_ID);
+  const int smallLh = showScale ? renderer.getLineHeight(SMALL_FONT_ID) : 0;
+  return static_cast<int16_t>(ui10Lh + 4 + sliderRowH + (showScale ? (2 + smallLh) : 0));
+}
+
+int16_t orbitSliderCardHeight(const GfxRenderer& renderer, const int sliderCount, const bool showScale,
+                              const int16_t cardPadY = -1, const int16_t sliderRowH = ORBIT_SLIDER_ROW_H) {
+  const int padY = cardPadY >= 0 ? cardPadY : (isLandscapeOrientation(renderer.getOrientation()) ? 8 : 10);
+  const int blockH = orbitSliderBlockHeight(renderer, showScale, sliderRowH);
+  return static_cast<int16_t>(2 * padY + sliderCount * blockH + (sliderCount - 1) * ORBIT_SLIDER_DIVIDER_GAP);
+}
+
+void drawOrbitSliderCard(const GfxRenderer& renderer, fui::Screen<48>& screen, const Rect& cardRect,
+                         const ReaderSliderRowProps* rows, const int count, const bool showScale,
+                         const bool touchHardware, const int16_t cardPadY = -1,
+                         const int16_t sliderRowH = ORBIT_SLIDER_ROW_H) {
+  if (rows == nullptr || count <= 0 || cardRect.width <= 0 || cardRect.height <= 0) return;
+  OrbitTheme::drawCard(renderer, cardRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+  const int cardPadX = OrbitTheme::kPad;
+  const int padY = cardPadY >= 0 ? cardPadY : (isLandscapeOrientation(renderer.getOrientation()) ? 8 : 10);
+  const int innerX = cardRect.x + cardPadX;
+  const int innerW = std::max(0, cardRect.width - 2 * cardPadX);
+  const int ui10Lh = renderer.getLineHeight(UI_10_FONT_ID);
+  const int smallLh = showScale ? renderer.getLineHeight(SMALL_FONT_ID) : 0;
+  const int blockH = orbitSliderBlockHeight(renderer, showScale, sliderRowH);
+
+  int cy = cardRect.y + padY;
+  for (int i = 0; i < count; ++i) {
+    const auto& row = rows[i];
+    if (i > 0) {
+      renderer.fillRect(innerX, cy + ORBIT_SLIDER_DIVIDER_GAP / 2, innerW, 1, true);
+      cy += ORBIT_SLIDER_DIVIDER_GAP;
+    }
+    if (row.focused) {
+      const int borderW = row.editing ? 3 : 2;
+      renderer.drawRoundedRect(cardRect.x + 4, cy - 3, std::max(0, cardRect.width - 8), blockH + 6, borderW, 8, true);
+    }
+
+    int valueReserve = 0;
+    if (row.value != nullptr && row.value[0] != '\0') {
+      const int valW = renderer.getTextWidth(UI_10_FONT_ID, row.value, EpdFontFamily::BOLD);
+      if (row.editing) {
+        const int badgePadX = 8;
+        const int badgeW = std::min(innerW, valW + 2 * badgePadX);
+        const int badgeH = ui10Lh + 2;
+        const int badgeX = innerX + innerW - badgeW;
+        OrbitTheme::fillPill(renderer, badgeX, cy - 1, badgeW, badgeH, true);
+        const int textW = std::min(valW, std::max(0, badgeW - 2 * badgePadX));
+        OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, badgeX + (badgeW - textW) / 2, cy, row.value, textW, true,
+                                   false);
+        valueReserve = badgeW + OrbitTheme::kGap;
+      } else {
+        const int drawnW = std::min(innerW, valW);
+        OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, innerX + innerW - drawnW, cy, row.value, drawnW, true,
+                                   true);
+        valueReserve = drawnW + OrbitTheme::kGap;
+      }
+    }
+    if (row.label != nullptr && row.label[0] != '\0') {
+      OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, innerX, cy, row.label, std::max(0, innerW - valueReserve),
+                                 row.focused || row.editing, true);
+    }
+
+    const int controlY = cy + ui10Lh + 4;
+    int trackX = innerX;
+    int trackW = innerW;
+    if (touchHardware) {
+      const int stepH = std::min<int>(ORBIT_STEP_PILL_H, sliderRowH);
+      const int stepY = controlY + (sliderRowH - stepH) / 2;
+      const Rect minusRect{innerX, stepY, ORBIT_STEP_PILL_W, stepH};
+      const Rect plusRect{innerX + innerW - ORBIT_STEP_PILL_W, stepY, ORBIT_STEP_PILL_W, stepH};
+      OrbitTheme::drawPillButton(renderer, minusRect, "-", UI_10_FONT_ID, false, false, nullptr);
+      OrbitTheme::drawPillButton(renderer, plusRect, "+", UI_10_FONT_ID, false, false, nullptr);
+      screen.frame().hit(fui::Rect{static_cast<int16_t>(innerX), static_cast<int16_t>(controlY),
+                                   static_cast<int16_t>(ORBIT_STEP_PILL_W), static_cast<int16_t>(sliderRowH)},
+                         row.decrement, -1, fui::InputTouch);
+      screen.frame().hit(fui::Rect{static_cast<int16_t>(plusRect.x), static_cast<int16_t>(controlY),
+                                   static_cast<int16_t>(ORBIT_STEP_PILL_W), static_cast<int16_t>(sliderRowH)},
+                         row.increment, +1, fui::InputTouch);
+
+      const int sliderX = minusRect.x + minusRect.width + OrbitTheme::kGap;
+      const int sliderW = std::max(1, plusRect.x - OrbitTheme::kGap - sliderX);
+      OrbitTheme::drawSlider(renderer, Rect{sliderX, controlY, sliderW, sliderRowH}, row.sliderValue, row.max,
+                             row.enabled);
+      const int hPad = sliderW > 20 ? 10 : 0;
+      trackX = sliderX + hPad;
+      trackW = std::max(1, sliderW - 2 * hPad);
+      const int hitH = std::min<int>(blockH, std::max<int>(sliderRowH, screen.theme().minTouchSize));
+      const int hitY = std::clamp<int>(controlY + (sliderRowH - hitH) / 2, cy, cy + blockH - hitH);
+      screen.frame().hit(fui::Rect{static_cast<int16_t>(trackX), static_cast<int16_t>(hitY),
+                                   static_cast<int16_t>(trackW), static_cast<int16_t>(hitH)},
+                         row.sliderAction, 0, fui::InputTouch | fui::InputDrag);
+    } else if (row.compact) {
+      const int minW = row.minimumLabel ? renderer.getTextWidth(SMALL_FONT_ID, row.minimumLabel) : 0;
+      const int maxW = row.maximumLabel ? renderer.getTextWidth(SMALL_FONT_ID, row.maximumLabel) : 0;
+      const int textY = controlY + (sliderRowH - renderer.getLineHeight(SMALL_FONT_ID)) / 2;
+      if (row.minimumLabel) renderer.drawText(SMALL_FONT_ID, innerX, textY, row.minimumLabel, true);
+      if (row.maximumLabel) renderer.drawText(SMALL_FONT_ID, innerX + innerW - maxW, textY, row.maximumLabel, true);
+      trackX = innerX + minW + (minW > 0 ? 6 : 0);
+      const int rightEdge = innerX + innerW - maxW - (maxW > 0 ? 6 : 0);
+      trackW = std::max(1, rightEdge - trackX);
+      OrbitTheme::drawSlider(renderer, Rect{trackX, controlY, trackW, sliderRowH}, row.sliderValue, row.max,
+                             row.enabled);
+    } else {
+      OrbitTheme::drawSlider(renderer, Rect{innerX, controlY, innerW, sliderRowH}, row.sliderValue, row.max,
+                             row.enabled);
+    }
+
+    if (showScale && !row.compact && (row.minimumLabel || row.maximumLabel)) {
+      const int scaleY = controlY + sliderRowH + 2;
+      const int labelX = touchHardware ? trackX : innerX;
+      const int labelW = touchHardware ? trackW : innerW;
+      if (row.minimumLabel) renderer.drawText(SMALL_FONT_ID, labelX, scaleY, row.minimumLabel, true);
+      if (row.maximumLabel) {
+        const int maxW = renderer.getTextWidth(SMALL_FONT_ID, row.maximumLabel);
+        renderer.drawText(SMALL_FONT_ID, labelX + labelW - maxW, scaleY, row.maximumLabel, true);
+      }
+    }
+    cy += blockH;
+  }
+}
+
+void drawOrbitDualSliderPane(const GfxRenderer& renderer, fui::Screen<48>& screen, const ReaderSliderRowProps& first,
+                             const ReaderSliderRowProps& second, const bool buttonDevice) {
+  const ReaderSliderRowProps rows[2] = {first, second};
+  const bool showScale = buttonDevice ? !first.compact : !isLandscapeOrientation(renderer.getOrientation());
+  const int16_t hintsReserve =
+      buttonDevice
+          ? static_cast<int16_t>(screen.target().lineHeight(ReaderSliderHints::style(screen.theme()).font) * 2 +
+                                 screen.theme().spaceSm * 2)
+          : 0;
+  int16_t cardPadY = isLandscapeOrientation(renderer.getOrientation()) ? 8 : 10;
+  int16_t sliderRowH = ORBIT_SLIDER_ROW_H;
+  const int16_t maxCardH = std::max<int16_t>(1, screen.body().height - 6 - hintsReserve);
+  while (orbitSliderCardHeight(renderer, 2, showScale, cardPadY, sliderRowH) > maxCardH && cardPadY > 4) --cardPadY;
+  while (orbitSliderCardHeight(renderer, 2, showScale, cardPadY, sliderRowH) > maxCardH && sliderRowH > 28)
+    sliderRowH -= 2;
+  screen.spacer(6);
+  const int16_t cardH =
+      std::min<int16_t>(maxCardH, orbitSliderCardHeight(renderer, 2, showScale, cardPadY, sliderRowH));
+  const fui::Rect card = screen.takeTop(cardH, buttonDevice ? screen.theme().spaceSm : static_cast<int16_t>(0));
+  drawOrbitSliderCard(renderer, screen, toOrbitRect(card), rows, 2, showScale, !buttonDevice, cardPadY, sliderRowH);
+  if (buttonDevice) drawDualButtonSliderHints(screen);
+}
+#endif
 
 void setDrawerSelectionStyle(fui::StyleSet& styles) {
   styles = fui::defaultListRowStyles();
@@ -915,13 +1131,63 @@ void EpubReaderDrawerActivity::drawerScreen(UiApp::ScreenType& screen, void* use
 }
 
 int16_t EpubReaderDrawerActivity::drawerHeight() const {
-  if (CROSSINK_APP_READER_SAMPLE_PREVIEW) return renderer.getScreenHeight();
+#if CROSSINK_APP_READER_SAMPLE_PREVIEW
+  return renderer.getScreenHeight();
+#else
+  const int16_t tabBarHeight = static_cast<int16_t>(TAB_BAR_HEIGHT + TAB_BAR_VERTICAL_PADDING * 2);
+  if (OrbitTheme::isActive()) {
+    int topInset = 0;
+    int rightInset = 0;
+    int bottomInset = 0;
+    int leftInset = 0;
+    renderer.getOrientedViewableTRBL(&topInset, &rightInset, &bottomInset, &leftInset);
+    const int16_t maxH = static_cast<int16_t>(std::max(bottomInset + 1, renderer.getScreenHeight() - topInset));
+    const int16_t grabberBand = OrbitTheme::kGrabberBandHeight;
+    if (mappedInput.hasTouchHardware() && readerDrawerSliderPreviewsText(state.pane)) {
+      const int sliderCount = state.pane == ReaderDrawerPane::CharacterSpacing ? 1 : 2;
+      const bool showScale = !isLandscapeOrientation(renderer.getOrientation());
+      const int16_t h = static_cast<int16_t>(bottomInset + grabberBand + tabBarHeight + app.theme().headerHeight + 6 +
+                                             orbitSliderCardHeight(renderer, sliderCount, showScale) + 8);
+      return std::min<int16_t>(h, maxH);
+    }
+    if (isOrbitListPane(state.pane)) {
+      const auto& theme = app.theme();
+      const bool buttonDevice = !mappedInput.hasTouchHardware();
+      const int16_t rowH = orbitListRowHeight(theme, buttonDevice);
+      const bool hasHeader = state.pane != ReaderDrawerPane::Root;
+      const int16_t headerH = hasHeader ? theme.headerHeight : 0;
+      const int16_t overhead = static_cast<int16_t>(bottomInset + grabberBand + tabBarHeight + headerH +
+                                                    2 * ORBIT_LIST_GAP_Y + 2 * ORBIT_LIST_CARD_PAD_Y);
+      const bool landscape = isLandscapeOrientation(renderer.getOrientation());
+      const int16_t maxSheetH = static_cast<int16_t>((renderer.getScreenHeight() * (landscape ? 72 : 55)) / 100);
+      const int maxByBudget = std::max(1, static_cast<int>((maxSheetH - overhead) / std::max<int16_t>(1, rowH)));
+      const int maxVisibleRows = landscape ? maxByBudget : std::min(6, maxByBudget);
+      int totalRows = 0;
+      switch (state.pane) {
+        case ReaderDrawerPane::Dictionary:
+          totalRows = static_cast<int>(dictionaryLabels.size());
+          break;
+        case ReaderDrawerPane::FontFamily:
+          totalRows = static_cast<int>(fontLabels.size());
+          break;
+        case ReaderDrawerPane::EnumOptions:
+          totalRows = static_cast<int>(enumOptionLabels.size());
+          break;
+        default:
+          totalRows = static_cast<int>(activeRows().size());
+          break;
+      }
+      const int visible = std::clamp(totalRows, 1, maxVisibleRows);
+      return std::min<int16_t>(static_cast<int16_t>(overhead + visible * rowH), maxH);
+    }
+    return std::min<int16_t>(static_cast<int16_t>(bottomInset + readerDrawerHeight(renderer, state.pane) + grabberBand),
+                             maxH);
+  }
   fui::SheetProps sheet;
   sheet.ruleWidth = DRAWER_RULE_WIDTH;
   const int16_t grabberBand = DrawerHandle::bandHeight(sheet);
   // Size landscape root menus from their real row cadence so the tab chrome
   // and grabber do not consume one of the intended visible rows.
-  const int16_t tabBarHeight = static_cast<int16_t>(TAB_BAR_HEIGHT + TAB_BAR_VERTICAL_PADDING * 2);
   int16_t drawerHeight = static_cast<int16_t>(readerDrawerHeight(renderer, state.pane) + grabberBand);
   if (mappedInput.hasTouchHardware() && readerDrawerSliderPreviewsText(state.pane)) {
     ReaderSliderRowProps row;
@@ -942,6 +1208,7 @@ int16_t EpubReaderDrawerActivity::drawerHeight() const {
     drawerHeight = std::min<int16_t>(drawerHeight, renderer.getScreenHeight());
   }
   return drawerHeight;
+#endif
 }
 
 fui::Rect EpubReaderDrawerActivity::previewBounds() const {
@@ -971,17 +1238,34 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
   sheet.radius = 0;
   sheet.ruleWidth = DRAWER_RULE_WIDTH;
   const int16_t tabBarHeight = static_cast<int16_t>(TAB_BAR_HEIGHT + TAB_BAR_VERTICAL_PADDING * 2);
-  if (CROSSINK_APP_READER_SAMPLE_PREVIEW) {
-    screen.target().fill(screen.device().screen(), fui::Paint::solid(fui::Color::White));
-    const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+#if CROSSINK_APP_READER_SAMPLE_PREVIEW
+  screen.target().fill(screen.device().screen(), fui::Paint::solid(fui::Color::White));
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  screen.setContentMarginFromScreen(fui::Insets{
+      static_cast<int16_t>(safe.y), static_cast<int16_t>(renderer.getScreenWidth() - safe.x - safe.width),
+      static_cast<int16_t>(renderer.getScreenHeight() - safe.y - safe.height), static_cast<int16_t>(safe.x)});
+  drawerHandleRect = {};
+#else
+  const bool orbitSheetActive = OrbitTheme::isActive();
+  if (orbitSheetActive) {
+    const OrbitTheme::SheetMetrics orbitSheet = OrbitTheme::drawBottomSheet(renderer, drawerHeight());
+    if (orbitSheet.sheetRect.y > 0) {
+      screen.frame().hit(fui::Rect{0, 0, static_cast<int16_t>(renderer.getScreenWidth()),
+                                   static_cast<int16_t>(orbitSheet.sheetRect.y)},
+                         ACTION_DISMISS, 0, fui::InputTouch);
+    }
+    drawerHandleRect = toFuiRect(orbitSheet.grabberHitRect);
+    screen.frame().hit(drawerHandleRect, ACTION_DISMISS, 0, fui::InputTouch);
     screen.setContentMarginFromScreen(fui::Insets{
-        static_cast<int16_t>(safe.y), static_cast<int16_t>(renderer.getScreenWidth() - safe.x - safe.width),
-        static_cast<int16_t>(renderer.getScreenHeight() - safe.y - safe.height), static_cast<int16_t>(safe.x)});
-    drawerHandleRect = {};
+        static_cast<int16_t>(orbitSheet.contentRect.y),
+        static_cast<int16_t>(renderer.getScreenWidth() - (orbitSheet.contentRect.x + orbitSheet.contentRect.width)),
+        static_cast<int16_t>(renderer.getScreenHeight() - (orbitSheet.contentRect.y + orbitSheet.contentRect.height)),
+        static_cast<int16_t>(orbitSheet.contentRect.x)});
   } else {
     const fui::Rect sheetContent = screen.sheet(sheet, drawerHeight());
     drawerHandleRect = DrawerHandle::registerTap(screen.frame(), sheetContent, sheet, ACTION_DISMISS);
   }
+#endif
   int16_t buttonHeaderHeight = 0;
   if (buttonDevice) {
     const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
@@ -1030,11 +1314,24 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
     }
   }
 #endif
+#if CROSSINK_APP_READER_SAMPLE_PREVIEW
   screen.insetContent(fui::Insets{sheet.ruleWidth, DRAWER_SIDE_INSET, 0, DRAWER_SIDE_INSET});
+#else
+  if (orbitSheetActive) {
+    const int16_t bottomGap = isOrbitListPane(state.pane) ? ORBIT_LIST_GAP_Y : static_cast<int16_t>(6);
+    screen.insetContent(fui::Insets{0, DRAWER_SIDE_INSET, bottomGap, DRAWER_SIDE_INSET});
+  } else {
+    screen.insetContent(fui::Insets{sheet.ruleWidth, DRAWER_SIDE_INSET, 0, DRAWER_SIDE_INSET});
+  }
+#endif
 
   switch (state.pane) {
     case ReaderDrawerPane::Root:
+#if CROSSINK_APP_READER_SAMPLE_PREVIEW
       screen.spacer(DRAWER_LIST_TOP_PADDING);
+#else
+      screen.spacer(orbitSheetActive ? ORBIT_LIST_GAP_Y : DRAWER_LIST_TOP_PADDING);
+#endif
       buildRows(screen);
       break;
     case ReaderDrawerPane::CharacterSpacing:
@@ -1089,6 +1386,12 @@ void EpubReaderDrawerActivity::drawButtonBookHeader() {
 }
 
 void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui::Rect rect, const bool drawBottomRule) {
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitTabBar(screen, rect, drawBottomRule);
+    return;
+  }
+#endif
   const std::array<fui::BitmapRef, READER_DRAWER_TAB_COUNT> icons = {
       fui::bitmapFromIcon(icon_case_sensitive_32), fui::bitmapFromIcon(icon_text_align_start_24),
       fui::bitmapFromIcon(icon_ellipsis_24), fui::bitmapFromIcon(icon_bookmark_24), fui::bitmapFromIcon(icon_cog_24)};
@@ -1120,7 +1423,59 @@ void EpubReaderDrawerActivity::buildTabBar(UiApp::ScreenType& screen, const fui:
   fui::tabBar(screen.frame(), rect, props);
 }
 
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+void EpubReaderDrawerActivity::buildOrbitTabBar(UiApp::ScreenType& screen, const fui::Rect rect,
+                                                const bool drawBottomRule) {
+  const std::array<const freeink::Icon*, READER_DRAWER_TAB_COUNT> icons = {
+      &icon_case_sensitive_32, &icon_text_align_start_24, &icon_ellipsis_24, &icon_bookmark_24, &icon_cog_24};
+  const int16_t ruleY = drawBottomRule ? static_cast<int16_t>(rect.bottom() - 1) : rect.y;
+  if (drawBottomRule) {
+    renderer.fillRect(rect.x, ruleY, rect.width, 1, true);
+  } else {
+    renderer.fillRect(rect.x + DRAWER_SIDE_INSET, ruleY, std::max(0, rect.width - 2 * DRAWER_SIDE_INSET), 1, true);
+  }
+
+  const Rect barRect{rect.x + DRAWER_SIDE_INSET, rect.y + 6, std::max(0, rect.width - 2 * DRAWER_SIDE_INSET),
+                     std::max(0, rect.height - 12)};
+  OrbitTheme::drawCard(renderer, barRect, OrbitTheme::kCardRadius, OrbitTheme::kBorderWidth, false);
+
+  const bool buttonTabBarFocused =
+      !mappedInput.hasTouchHardware() && state.pane == ReaderDrawerPane::Root && !buttonFocusActive;
+  const bool buttonListFocused = !mappedInput.hasTouchHardware() && !buttonTabBarFocused;
+  const int slotCount = static_cast<int>(READER_DRAWER_TAB_COUNT);
+  const int slotW = barRect.width / slotCount;
+  const int hitW = rect.width / slotCount;
+
+  for (int i = 0; i < slotCount; ++i) {
+    const int sx = barRect.x + i * slotW;
+    const int sw = (i == slotCount - 1) ? (barRect.x + barRect.width - sx) : slotW;
+    const bool selected = static_cast<int>(state.tab) == i;
+    const Rect pill{sx + 3, barRect.y + 3, std::max(0, sw - 6), std::max(0, barRect.height - 6)};
+    bool iconBlack = true;
+    if (selected && !buttonListFocused) {
+      renderer.fillRoundedRect(pill.x, pill.y, pill.width, pill.height, 10, Color::Black);
+      iconBlack = false;
+      if (buttonTabBarFocused) OrbitTheme::drawFocusRing(renderer, pill, 10, 2, true);
+    } else if (selected && buttonListFocused) {
+      OrbitTheme::drawCard(renderer, pill, 10, OrbitTheme::kBorderWidth, false);
+    }
+    const freeink::Icon& icon = *icons[static_cast<size_t>(i)];
+    drawLucideIcon(renderer, icon, sx + (sw - icon.w) / 2, barRect.y + (barRect.height - icon.h) / 2, iconBlack);
+
+    const int16_t hx = static_cast<int16_t>(rect.x + i * hitW);
+    const int16_t hw = static_cast<int16_t>(i == slotCount - 1 ? (rect.right() - hx) : hitW);
+    screen.frame().hit(fui::Rect{hx, rect.y, hw, rect.height}, ACTION_TAB, static_cast<int16_t>(i), fui::InputTouch);
+  }
+}
+#endif
+
 void EpubReaderDrawerActivity::buildPaneHeader(UiApp::ScreenType& screen) {
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitPaneHeader(screen);
+    return;
+  }
+#endif
   fui::HeaderProps header;
   header.title = paneTitle();
   header.centered = true;
@@ -1156,6 +1511,92 @@ void EpubReaderDrawerActivity::buildPaneHeader(UiApp::ScreenType& screen) {
       back);
 }
 
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+void EpubReaderDrawerActivity::buildOrbitPaneHeader(UiApp::ScreenType& screen) {
+  const bool compactSliders =
+      CROSSINK_APP_READER_SAMPLE_PREVIEW && samplePreviewBesideControls() && readerDrawerSliderPreviewsText(state.pane);
+  const int16_t height = compactSliders
+                             ? static_cast<int16_t>(screen.target().lineHeight(screen.theme().bodyText.font) + 10)
+                             : screen.theme().headerHeight;
+  const fui::Rect rect = screen.takeTop(height);
+
+  constexpr int pillW = 40;
+  const int pillH = std::min<int>(34, std::max<int>(26, rect.height - 8));
+  const Rect pillRect{rect.x, rect.y + (rect.height - pillH) / 2, pillW, pillH};
+  OrbitTheme::fillPill(renderer, pillRect.x, pillRect.y, pillRect.width, pillRect.height, false);
+  OrbitTheme::drawPill(renderer, pillRect.x, pillRect.y, pillRect.width, pillRect.height, true);
+  drawLucideIcon(renderer, icon_back_32, pillRect.x + (pillW - icon_back_32.w) / 2,
+                 pillRect.y + (pillH - icon_back_32.h) / 2, true);
+  screen.frame().hit(
+      fui::Rect{rect.x, rect.y, std::max<int16_t>(BACK_CARET_HIT_WIDTH, static_cast<int16_t>(pillW + 8)), rect.height},
+      ACTION_BACK, 0, fui::InputTouch);
+  constexpr int sideMargin = pillW + 8;
+
+  const char* title = paneTitle();
+  if (title != nullptr && title[0] != '\0') {
+    const int titleFontId = rect.height >= 42 ? UI_12_FONT_ID : UI_10_FONT_ID;
+    const int titleW = renderer.getTextWidth(titleFontId, title, EpdFontFamily::BOLD);
+    const int titleY = rect.y + (rect.height - renderer.getLineHeight(titleFontId)) / 2;
+    if (titleW <= rect.width - 2 * sideMargin) {
+      renderer.drawText(titleFontId, rect.x + (rect.width - titleW) / 2, titleY, title, true, EpdFontFamily::BOLD);
+    } else {
+      OrbitTheme::drawFittedText(renderer, titleFontId, rect.x + sideMargin, titleY, title,
+                                 std::max(0, rect.width - sideMargin - 4), true, true);
+    }
+  }
+  renderer.fillRect(rect.x, rect.bottom() - 1, rect.width, 1, true);
+  if (isOrbitListPane(state.pane)) {
+    screen.spacer(ORBIT_LIST_GAP_Y);
+  }
+}
+
+void EpubReaderDrawerActivity::buildOrbitGroupedList(UiApp::ScreenType& screen, const int total,
+                                                     const int16_t rowHeight, int16_t& topIndex,
+                                                     OrbitRowFiller fillRow) {
+  const fui::Rect listBounds = screen.body();
+  const int16_t availH = std::max<int16_t>(0, static_cast<int16_t>(listBounds.height - 2 * ORBIT_LIST_CARD_PAD_Y));
+  visibleRows = std::max(1, static_cast<int>(availH / std::max<int16_t>(1, rowHeight)));
+  const int top = std::clamp<int>(topIndex, 0, std::max(0, total - visibleRows));
+  topIndex = static_cast<int16_t>(top);
+  const int drawCount = std::min(visibleRows, total - top);
+  if (drawCount > 0) {
+    const int cardH = std::min<int>(listBounds.height, drawCount * rowHeight + 2 * ORBIT_LIST_CARD_PAD_Y);
+    const Rect cardRect{listBounds.x, listBounds.y, listBounds.width, cardH};
+    const bool needsScroll = total > visibleRows && cardH > 2 * OrbitTheme::kTileRadius + 2;
+    const int rowWidth = needsScroll ? std::max(1, cardRect.width - ORBIT_SCROLLBAR_LANE_W) : cardRect.width;
+    OrbitTheme::drawCard(renderer, cardRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+    for (int i = 0; i < drawCount; ++i) {
+      const int index = top + i;
+      OrbitTheme::ListRowSpec spec{};
+      char valBuf[64] = {};
+      fillRow(this, index, spec, valBuf, sizeof(valBuf));
+      spec.drawTopDivider = i > 0;
+      spec.focused = isReaderDrawerRowFocused(buttonFocusActive, state.selectedIndex, static_cast<int16_t>(index));
+      const Rect rowRect{cardRect.x, cardRect.y + ORBIT_LIST_CARD_PAD_Y + i * rowHeight, rowWidth, rowHeight};
+      OrbitTheme::drawListRow(renderer, rowRect, spec);
+      if (spec.enabled) {
+        screen.frame().hit(toFuiRect(rowRect), ACTION_ROW, static_cast<int16_t>(index), fui::InputTouch);
+      }
+    }
+    if (needsScroll) {
+      const int trackX = cardRect.x + cardRect.width - 7;
+      const int trackY = cardRect.y + OrbitTheme::kTileRadius;
+      const int trackH = cardRect.height - 2 * OrbitTheme::kTileRadius;
+      for (int py = trackY; py < trackY + trackH; py += 2) {
+        renderer.drawPixel(trackX + 1, py, true);
+      }
+      const int maxScroll = std::max(1, total - visibleRows);
+      const int thumbH = std::min(trackH, std::max(18, (trackH * visibleRows) / std::max(1, total)));
+      const int thumbY = trackY + ((trackH - thumbH) * std::min(top, maxScroll)) / maxScroll;
+      renderer.fillRect(trackX + 1, thumbY, 2, thumbH, Color::Black);
+      if (thumbH > 2) {
+        renderer.fillRect(trackX, thumbY + 1, 4, thumbH - 2, Color::Black);
+      }
+    }
+  }
+}
+#endif
+
 const std::vector<EpubReaderDrawerActivity::RowId>& EpubReaderDrawerActivity::activeRows() const {
   return state.pane == ReaderDrawerPane::Root ? rootRows[static_cast<size_t>(state.tab)] : paneRows;
 }
@@ -1166,15 +1607,33 @@ int EpubReaderDrawerActivity::activeTopIndex() const {
 
 void EpubReaderDrawerActivity::buildRows(UiApp::ScreenType& screen) {
   const auto& rows = activeRows();
-  const fui::Rect listBounds = screen.body();
   const bool buttonDevice = !mappedInput.hasTouchHardware();
   const int16_t rowHeight =
       buttonDevice ? uiListRowHeight(screen.theme(), UiListRowType::SingleLine) : screen.theme().rowHeight;
+  auto& topIndex =
+      state.pane == ReaderDrawerPane::Root ? state.rootTopIndex[static_cast<size_t>(state.tab)] : state.paneTopIndex;
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitGroupedList(screen, static_cast<int>(rows.size()), orbitListRowHeight(screen.theme(), buttonDevice),
+                          topIndex,
+                          [](const EpubReaderDrawerActivity* self, const int index, OrbitTheme::ListRowSpec& spec,
+                             char* valBuf, const size_t valBufSize) {
+                            const RowId row = self->activeRows()[static_cast<size_t>(index)];
+                            spec.label = self->rowLabel(row);
+                            spec.isToggle = self->state.pane == ReaderDrawerPane::Root && self->rowIsToggle(row);
+                            spec.toggleOn = self->rowToggleValue(row);
+                            spec.value = spec.isToggle ? nullptr : self->rowValue(row, valBuf, valBufSize);
+                            spec.valueFontId = self->renderer.filenameFontId(SMALL_FONT_ID);
+                            spec.chevron = !spec.isToggle && self->rowShowsNavigationCaret(row);
+                            spec.enabled = row != RowId::FontFamily || !self->publisherBodyFontActive();
+                          });
+    return;
+  }
+#endif
+  const fui::Rect listBounds = screen.body();
   const int16_t gap = buttonDevice ? static_cast<int16_t>(screen.theme().spaceMd * rowHeight / screen.theme().rowHeight)
                                    : screen.theme().spaceSm;
   visibleRows = std::max(1, readerDrawerVisibleRows(listBounds.height, rowHeight, gap));
-  auto& topIndex =
-      state.pane == ReaderDrawerPane::Root ? state.rootTopIndex[static_cast<size_t>(state.tab)] : state.paneTopIndex;
   const int top = std::clamp<int>(topIndex, 0, std::max(0, static_cast<int>(rows.size()) - visibleRows));
   topIndex = static_cast<int16_t>(top);
   const int displayedRows = std::min(visibleRows, static_cast<int>(rows.size()) - top);
@@ -1238,6 +1697,18 @@ void EpubReaderDrawerActivity::buildCharacterSpacingPane(UiApp::ScreenType& scre
   configureReaderSliderScale(row, "-5", "+5");
   row.focused = !mappedInput.hasTouchHardware();
   row.editing = row.focused && buttonSliderState.editing;
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    row.label = tr(STR_CHARACTER_SPACING);
+    const bool showScale = mappedInput.hasTouchHardware() ? !isLandscapeOrientation(renderer.getOrientation()) : true;
+    screen.spacer(6);
+    const int16_t cardH = std::min<int16_t>(screen.body().height, orbitSliderCardHeight(renderer, 1, showScale));
+    const fui::Rect card = screen.takeTop(cardH, screen.theme().spaceSm);
+    drawOrbitSliderCard(renderer, screen, toOrbitRect(card), &row, 1, showScale, mappedInput.hasTouchHardware());
+    if (!mappedInput.hasTouchHardware()) drawButtonSliderStepHints(screen, 1, 5, "");
+    return;
+  }
+#endif
   drawReaderSliderRow(screen, row);
   if (!mappedInput.hasTouchHardware()) drawButtonSliderStepHints(screen, 1, 5, "");
 }
@@ -1273,6 +1744,12 @@ void EpubReaderDrawerActivity::buildSpacingPane(UiApp::ScreenType& screen) {
   word.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 1;
   line.editing = line.focused && buttonSliderState.editing;
   word.editing = word.focused && buttonSliderState.editing;
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    drawOrbitDualSliderPane(renderer, screen, line, word, !mappedInput.hasTouchHardware());
+    return;
+  }
+#endif
   if (mappedInput.hasTouchHardware()) alignReaderSliderLabels(screen, line, word);
   drawDualReaderSliderRows(screen, line, word, !mappedInput.hasTouchHardware());
 }
@@ -1310,6 +1787,12 @@ void EpubReaderDrawerActivity::buildMarginsPane(UiApp::ScreenType& screen) {
   horizontal.focused = !mappedInput.hasTouchHardware() && buttonSliderState.focus == 1;
   vertical.editing = vertical.focused && buttonSliderState.editing;
   horizontal.editing = horizontal.focused && buttonSliderState.editing;
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    drawOrbitDualSliderPane(renderer, screen, vertical, horizontal, !mappedInput.hasTouchHardware());
+    return;
+  }
+#endif
   if (mappedInput.hasTouchHardware()) alignReaderSliderLabels(screen, vertical, horizontal);
   drawDualReaderSliderRows(screen, vertical, horizontal, !mappedInput.hasTouchHardware());
 }
@@ -1340,22 +1823,42 @@ void EpubReaderDrawerActivity::buildPercentSlider(UiApp::ScreenType& screen) {
   const int16_t readoutHeight = screen.target().lineHeight(readout.font);
   const int16_t hintHeight = screen.target().lineHeight(theme.smallText.font);
   const int16_t stepHintHeight = screen.target().lineHeight(ReaderSliderHints::style(theme).font);
-  const int16_t groupHeight = static_cast<int16_t>(readoutHeight + SLIDER_CONTROL_HEIGHT + stepHintHeight * 2 +
-                                                   hintHeight + theme.spaceLg * 2 + theme.spaceSm * 2);
-  screen.spacer(std::max<int16_t>(0, static_cast<int16_t>((screen.body().height - groupHeight) / 2)));
 
   char value[16];
   std::snprintf(value, sizeof(value), "%d.%02d%%", percent / 100, percent % 100);
-  screen.target().text(screen.takeTop(readoutHeight, theme.spaceLg), value, readout);
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    const int16_t cardH = static_cast<int16_t>(2 * 12 + renderer.getLineHeight(UI_12_FONT_ID) + 8 + ORBIT_SLIDER_ROW_H);
+    const int16_t totalH =
+        static_cast<int16_t>(cardH + theme.spaceMd + stepHintHeight * 2 + theme.spaceSm + hintHeight);
+    screen.spacer(std::max<int16_t>(0, static_cast<int16_t>((screen.body().height - totalH) / 2)));
+    const Rect cardRect = toOrbitRect(screen.takeTop(cardH, theme.spaceMd));
+    OrbitTheme::drawCard(renderer, cardRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+    const int valW = renderer.getTextWidth(UI_12_FONT_ID, value, EpdFontFamily::BOLD);
+    renderer.drawText(UI_12_FONT_ID, cardRect.x + (cardRect.width - valW) / 2, cardRect.y + 12, value, true,
+                      EpdFontFamily::BOLD);
+    const int sliderY = cardRect.y + 12 + renderer.getLineHeight(UI_12_FONT_ID) + 8;
+    OrbitTheme::drawSlider(renderer,
+                           Rect{cardRect.x + OrbitTheme::kPad, sliderY,
+                                std::max(1, cardRect.width - 2 * OrbitTheme::kPad), ORBIT_SLIDER_ROW_H},
+                           percent / 10, 1000, true);
+  } else
+#endif
+  {
+    const int16_t groupHeight = static_cast<int16_t>(readoutHeight + SLIDER_CONTROL_HEIGHT + stepHintHeight * 2 +
+                                                     hintHeight + theme.spaceLg * 2 + theme.spaceSm * 2);
+    screen.spacer(std::max<int16_t>(0, static_cast<int16_t>((screen.body().height - groupHeight) / 2)));
+    screen.target().text(screen.takeTop(readoutHeight, theme.spaceLg), value, readout);
 
-  // The slider is visual only on button devices. Physical buttons change the
-  // value directly, preserving the old selector's 1% and 10% steps.
-  const fui::Insets sideInset{0, static_cast<int16_t>(theme.spaceLg * 2), 0, static_cast<int16_t>(theme.spaceLg * 2)};
-  const fui::Rect row = screen.takeTop(SLIDER_CONTROL_HEIGHT, theme.spaceLg).inset(sideInset);
-  fui::SliderProps slider;
-  slider.value = percent / 10;
-  slider.max = 1000;
-  fui::slider(screen.frame(), row, slider);
+    // The slider is visual only on button devices. Physical buttons change the
+    // value directly, preserving the old selector's 1% and 10% steps.
+    const fui::Insets sideInset{0, static_cast<int16_t>(theme.spaceLg * 2), 0, static_cast<int16_t>(theme.spaceLg * 2)};
+    const fui::Rect row = screen.takeTop(SLIDER_CONTROL_HEIGHT, theme.spaceLg).inset(sideInset);
+    fui::SliderProps slider;
+    slider.value = percent / 10;
+    slider.max = 1000;
+    fui::slider(screen.frame(), row, slider);
+  }
 
   drawButtonSliderStepHints(screen, 1, 10, "%");
   screen.spacer(theme.spaceSm);
@@ -1386,6 +1889,12 @@ void EpubReaderDrawerActivity::buildStablePagePane(UiApp::ScreenType& screen) {
 // button device moves focus through the grid and uses Confirm on the selected key.
 void EpubReaderDrawerActivity::buildDrawerKeypad(UiApp::ScreenType& screen, const bool allowDecimal,
                                                  const char* value) {
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitDrawerKeypad(screen, allowDecimal, value);
+    return;
+  }
+#endif
   const auto& theme = screen.theme();
   fui::TextStyle readout = theme.titleText;
   readout.align = fui::TextAlign::Center;
@@ -1448,6 +1957,86 @@ void EpubReaderDrawerActivity::buildDrawerKeypad(UiApp::ScreenType& screen, cons
   fui::keyGrid(screen.frame(), gridArea, gridProps);
 }
 
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+void EpubReaderDrawerActivity::buildOrbitDrawerKeypad(UiApp::ScreenType& screen, const bool allowDecimal,
+                                                      const char* value) {
+  screen.spacer(6);
+  const int16_t readoutRowH = std::max<int16_t>(42, static_cast<int16_t>(renderer.getLineHeight(UI_12_FONT_ID) + 14));
+  const bool beside = isLandscapeOrientation(renderer.getOrientation());
+  const int textW = renderer.getTextWidth(UI_12_FONT_ID, value, EpdFontFamily::BOLD);
+  const int16_t readoutReqW =
+      beside ? std::min<int16_t>(
+                   std::max<int16_t>(static_cast<int16_t>(textW + 24), 96),
+                   static_cast<int16_t>(std::max<int>(textW, screen.body().width / 3 - readoutRowH - OrbitTheme::kGap)))
+             : static_cast<int16_t>(textW);
+  const auto layout = fui::keyGridReadoutLayout(screen.body(), readoutRowH, readoutReqW, OrbitTheme::kGap, 4, beside);
+  const bool showBackspace = entryLen > 0 || !mappedInput.hasTouchHardware() || beside;
+  const Rect readoutBox =
+      (!beside && showBackspace)
+          ? Rect{layout.readout.x, layout.readout.y,
+                 std::max(0, layout.backspace.x - OrbitTheme::kGap - layout.readout.x), layout.readout.height}
+          : toOrbitRect(layout.readout);
+  OrbitTheme::drawCard(renderer, readoutBox, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+  const int maxReadoutTextW = std::max(0, readoutBox.width - 16);
+  const int drawnReadoutW = std::min(textW, maxReadoutTextW);
+  OrbitTheme::drawFittedText(renderer, UI_12_FONT_ID, readoutBox.x + (readoutBox.width - drawnReadoutW) / 2,
+                             readoutBox.y + (readoutBox.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2, value,
+                             maxReadoutTextW, true, true);
+
+  if (showBackspace) {
+    const Rect bsRect = toOrbitRect(layout.backspace);
+    const bool bsEnabled = entryLen > 0;
+    OrbitTheme::drawCard(renderer, bsRect, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, keypadBackspaceFocused);
+    drawLucideIcon(renderer, icon_backspace_28, bsRect.x + (bsRect.width - icon_backspace_28.w) / 2,
+                   bsRect.y + (bsRect.height - icon_backspace_28.h) / 2, !keypadBackspaceFocused);
+    if (!bsEnabled && !keypadBackspaceFocused) drawDimMask(renderer, bsRect);
+    if (keypadBackspaceFocused) OrbitTheme::drawFocusRing(renderer, bsRect, OrbitTheme::kTileRadius, 2, true);
+    if (mappedInput.hasTouchHardware() && bsEnabled) {
+      screen.frame().hit(layout.backspace, ACTION_KEYPAD_BACKSPACE, 0, fui::InputTouch);
+    }
+  }
+
+  static const char* const kLabels[12] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", nullptr};
+  static constexpr int16_t kValues[12] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 0, KEYPAD_DOT, KEYPAD_OK};
+  const int gap = OrbitTheme::kGap;
+  const int cellW = std::max(1, (layout.grid.width - 2 * gap) / 3);
+  const int cellH = std::max(1, (layout.grid.height - 3 * gap) / 4);
+  const int keyFont = cellH >= 36 ? UI_12_FONT_ID : UI_10_FONT_ID;
+  for (int r = 0; r < 4; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      const int idx = r * 3 + c;
+      const int x = layout.grid.x + c * (cellW + gap);
+      const int w = c == 2 ? (layout.grid.right() - x) : cellW;
+      const int y = layout.grid.y + r * (cellH + gap);
+      const int h = r == 3 ? (layout.grid.bottom() - y) : cellH;
+      const Rect cell{x, y, w, h};
+      const bool enabled = idx != 10 || allowDecimal;
+      const bool isOk = idx == 11;
+      const bool focused =
+          !mappedInput.hasTouchHardware() && !keypadBackspaceFocused && keypadRow == r && keypadCol == c;
+      const char* label = isOk ? tr(STR_OK) : kLabels[idx];
+      if (!enabled) {
+        OrbitTheme::drawCard(renderer, cell, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, false);
+        const int lw = renderer.getTextWidth(keyFont, label, EpdFontFamily::BOLD);
+        OrbitTheme::drawFittedText(renderer, keyFont, cell.x + (cell.width - lw) / 2,
+                                   cell.y + (cell.height - renderer.getLineHeight(keyFont)) / 2, label,
+                                   std::max(0, cell.width - 8), true, true);
+        drawDimMask(renderer, cell);
+        continue;
+      }
+      OrbitTheme::drawCard(renderer, cell, OrbitTheme::kTileRadius, OrbitTheme::kBorderWidth, isOk);
+      const int maxLw = std::max(0, cell.width - 8);
+      const int lw = std::min(renderer.getTextWidth(keyFont, label, EpdFontFamily::BOLD), maxLw);
+      OrbitTheme::drawFittedText(renderer, keyFont, cell.x + (cell.width - lw) / 2,
+                                 cell.y + (cell.height - renderer.getLineHeight(keyFont)) / 2, label, maxLw, true,
+                                 !isOk);
+      if (focused) OrbitTheme::drawFocusRing(renderer, cell, OrbitTheme::kTileRadius, 2, true);
+      screen.frame().hit(toFuiRect(cell), ACTION_KEYPAD_KEY, kValues[idx], fui::InputTouch);
+    }
+  }
+}
+#endif
+
 void EpubReaderDrawerActivity::buildAutoPageTurnPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const bool buttonDevice = !mappedInput.hasTouchHardware();
@@ -1467,6 +2056,18 @@ void EpubReaderDrawerActivity::buildAutoPageTurnPane(UiApp::ScreenType& screen) 
       buttonDevice ? screen.target().lineHeight(ReaderSliderHints::style(screen.theme()).font) : 0;
   const int16_t hintsHeight =
       buttonDevice ? static_cast<int16_t>(hintLineHeight * 2 + screen.theme().spaceMd + screen.theme().spaceSm) : 0;
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    slider.label = tr(STR_AUTO_TURN_INTERVAL_SECONDS);
+    const int16_t cardH = std::min<int16_t>(screen.body().height, orbitSliderCardHeight(renderer, 1, true));
+    const int16_t top = std::max<int16_t>(0, static_cast<int16_t>((screen.body().height - cardH - hintsHeight) / 2));
+    screen.spacer(top);
+    const fui::Rect card = screen.takeTop(cardH, buttonDevice ? screen.theme().spaceMd : static_cast<int16_t>(0));
+    drawOrbitSliderCard(renderer, screen, toOrbitRect(card), &slider, 1, true, !buttonDevice);
+    if (buttonDevice) drawButtonSliderStepHints(screen, 1, 5, "");
+    return;
+  }
+#endif
   const int16_t top =
       buttonDevice
           ? std::max<int16_t>(0, static_cast<int16_t>(
@@ -1481,6 +2082,16 @@ void EpubReaderDrawerActivity::buildAutoPageTurnPane(UiApp::ScreenType& screen) 
 }
 
 void EpubReaderDrawerActivity::buildConfirmButton(UiApp::ScreenType& screen) {
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    const int16_t buttonHeight = std::max<int16_t>(44, screen.theme().rowHeight);
+    screen.spacer(10, fui::LayoutAnchor::Bottom);
+    const fui::Rect rect = screen.takeBottom(buttonHeight, 8);
+    OrbitTheme::drawPillButton(renderer, toOrbitRect(rect), tr(STR_CONFIRM), UI_10_FONT_ID, true, false, nullptr);
+    screen.frame().hit(rect, ACTION_CONFIRM, 0, fui::InputTouch);
+    return;
+  }
+#endif
   const int16_t buttonHeight = std::max<int16_t>(screen.theme().minTouchSize, screen.theme().rowHeight);
   // `takeBottom(..., gap)` creates space above a control. Reserve this band
   // first so Confirm clears the navigation tabs on touch devices.
@@ -1501,6 +2112,18 @@ void EpubReaderDrawerActivity::buildConfirmButton(UiApp::ScreenType& screen) {
 void EpubReaderDrawerActivity::buildDictionaryPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const int total = static_cast<int>(dictionaryLabels.size());
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitGroupedList(
+        screen, total, orbitListRowHeight(screen.theme(), !mappedInput.hasTouchHardware()), state.paneTopIndex,
+        [](const EpubReaderDrawerActivity* self, const int index, OrbitTheme::ListRowSpec& spec, char*, size_t) {
+          spec.label = self->dictionaryLabels[static_cast<size_t>(index)].c_str();
+          spec.labelFontId = self->renderer.filenameFontId(UI_10_FONT_ID);
+          spec.checked = self->dictionaryPaths[static_cast<size_t>(index)] == self->bookDictionaryPath;
+        });
+    return;
+  }
+#endif
   fui::ListProps props;
   visibleRows = configureDrawerList(props, screen.theme(), screen.body());
   const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
@@ -1547,16 +2170,29 @@ int EpubReaderDrawerActivity::currentFontSelectionIndex() const {
 void EpubReaderDrawerActivity::buildFontFamilyPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const int total = static_cast<int>(fontLabels.size());
+  const int16_t orbitRowH =
+      !mappedInput.hasTouchHardware()
+          ? uiListRowHeight(screen.theme(), UiListRowType::SingleLine)
+          : std::max<int16_t>(screen.theme().minTouchSize,
+                              static_cast<int16_t>(screen.theme().rowHeight - FONT_FAMILY_ROW_HEIGHT_REDUCTION));
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitGroupedList(
+        screen, total, orbitListRowHeight(screen.theme(), !mappedInput.hasTouchHardware()), state.paneTopIndex,
+        [](const EpubReaderDrawerActivity* self, const int index, OrbitTheme::ListRowSpec& spec, char*, size_t) {
+          spec.label = self->fontLabels[static_cast<size_t>(index)].c_str();
+          spec.labelFontId = self->renderer.filenameFontId(UI_10_FONT_ID);
+          spec.checked = index == self->currentFontSelectionIndex();
+        });
+    return;
+  }
+#endif
   const fui::Rect listBounds = screen.body();
   fui::ListProps props;
   // This picker has no subtitles, so it does not need the default
   // label-plus-subtitle row height that left a conspicuous blank band above
   // the tab row when scrolling.
-  props.rowHeight =
-      !mappedInput.hasTouchHardware()
-          ? uiListRowHeight(screen.theme(), UiListRowType::SingleLine)
-          : std::max<int16_t>(screen.theme().minTouchSize,
-                              static_cast<int16_t>(screen.theme().rowHeight - FONT_FAMILY_ROW_HEIGHT_REDUCTION));
+  props.rowHeight = orbitRowH;
   visibleRows = configureDrawerList(props, screen.theme(), listBounds);
   const int top = std::clamp<int>(state.paneTopIndex, 0, std::max(0, total - visibleRows));
   state.paneTopIndex = static_cast<int16_t>(top);
@@ -1583,6 +2219,22 @@ void EpubReaderDrawerActivity::buildFontFamilyPane(UiApp::ScreenType& screen) {
 void EpubReaderDrawerActivity::buildEnumOptionsPane(UiApp::ScreenType& screen) {
   buildPaneHeader(screen);
   const int total = static_cast<int>(enumOptionLabels.size());
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitGroupedList(
+        screen, total, orbitListRowHeight(screen.theme(), !mappedInput.hasTouchHardware()), state.paneTopIndex,
+        [](const EpubReaderDrawerActivity* self, const int index, OrbitTheme::ListRowSpec& spec, char*, size_t) {
+          spec.label = self->enumOptionLabels[static_cast<size_t>(index)].c_str();
+          spec.labelFontId = self->enumOptionRow == RowId::DictionaryFontFamily
+                                 ? self->renderer.filenameFontId(UI_10_FONT_ID)
+                                 : UI_10_FONT_ID;
+          const int selectedIndex =
+              self->previewedEnumOptionIndex >= 0 ? self->previewedEnumOptionIndex : self->enumOptionSelectedIndex;
+          spec.checked = index == selectedIndex;
+        });
+    return;
+  }
+#endif
   const fui::Rect listBounds = screen.body();
   fui::ListProps props;
   visibleRows = configureDrawerList(props, screen.theme(), listBounds);
@@ -1617,6 +2269,21 @@ void EpubReaderDrawerActivity::buildTtfRenderingPane(UiApp::ScreenType& screen) 
   buildPaneHeader(screen);
   const auto& rows = activeRows();
   const int total = static_cast<int>(rows.size());
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+  if (OrbitTheme::isActive()) {
+    buildOrbitGroupedList(screen, total, orbitListRowHeight(screen.theme(), !mappedInput.hasTouchHardware()),
+                          state.paneTopIndex,
+                          [](const EpubReaderDrawerActivity* self, const int index, OrbitTheme::ListRowSpec& spec,
+                             char* valBuf, const size_t valBufSize) {
+                            const RowId row = self->activeRows()[static_cast<size_t>(index)];
+                            spec.label = self->rowLabel(row);
+                            spec.isToggle = self->rowIsToggle(row);
+                            spec.toggleOn = self->rowToggleValue(row);
+                            spec.value = spec.isToggle ? nullptr : self->rowValue(row, valBuf, valBufSize);
+                          });
+    return;
+  }
+#endif
   const fui::Rect listBounds = screen.body();
   fui::ListProps props;
   visibleRows = configureDrawerList(props, screen.theme(), listBounds);
@@ -3091,8 +3758,16 @@ void EpubReaderDrawerActivity::render(RenderLock&&) {
     // Only the touch sheet changes height; redraw newly exposed reader pixels.
     if (drawerEdge > previousDrawerEdge) {
       const int16_t exposedTop = std::min(drawerEdge, previousDrawerEdge);
-      renderer.fillRect(0, exposedTop, renderer.getScreenWidth(), std::abs(drawerEdge - previousDrawerEdge),
-                        ReaderUtils::readerDarkModeEnabled());
+      const int16_t delta = static_cast<int16_t>(std::abs(drawerEdge - previousDrawerEdge));
+#if !CROSSINK_APP_READER_SAMPLE_PREVIEW
+      const int16_t clearH = OrbitTheme::isActive()
+                                 ? static_cast<int16_t>(std::min<int>(delta + OrbitTheme::kSheetRadius,
+                                                                      renderer.getScreenHeight() - exposedTop))
+                                 : delta;
+#else
+      const int16_t clearH = delta;
+#endif
+      renderer.fillRect(0, exposedTop, renderer.getScreenWidth(), clearH, ReaderUtils::readerDarkModeEnabled());
       previewDirty = true;
     }
   }

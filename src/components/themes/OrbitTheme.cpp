@@ -353,6 +353,102 @@ void drawSlider(const GfxRenderer& renderer, const Rect& rect, const int value, 
   }
 }
 
+void drawTogglePill(const GfxRenderer& renderer, const int x, const int y, const bool on) {
+  constexpr int kKnobSize = 14;
+  constexpr int kKnobPad = 4;
+  if (on) {
+    fillPill(renderer, x, y, kToggleWidth, kToggleHeight, true);
+    fillPill(renderer, x + kToggleWidth - kKnobPad - kKnobSize, y + kKnobPad, kKnobSize, kKnobSize, false);
+  } else {
+    fillPill(renderer, x, y, kToggleWidth, kToggleHeight, false);
+    drawPill(renderer, x, y, kToggleWidth, kToggleHeight, true);
+    fillPill(renderer, x + kKnobPad, y + kKnobPad, kKnobSize, kKnobSize, true);
+  }
+}
+
+void drawCheckBadge(const GfxRenderer& renderer, const int x, const int y) {
+  fillPill(renderer, x, y, kCheckBadgeSize, kCheckBadgeSize, true);
+  // Crisp 2-px white checkmark inside the 20x20 black badge.
+  renderer.drawLine(x + 5, y + 10, x + 8, y + 13, false);
+  renderer.drawLine(x + 5, y + 11, x + 8, y + 14, false);
+  renderer.drawLine(x + 8, y + 13, x + 15, y + 6, false);
+  renderer.drawLine(x + 8, y + 14, x + 15, y + 7, false);
+}
+
+void drawChevronRight(const GfxRenderer& renderer, const int x, const int y, const bool black) {
+  renderer.drawLine(x, y, x + 5, y + 5, black);
+  renderer.drawLine(x + 1, y, x + 6, y + 5, black);
+  renderer.drawLine(x + 5, y + 6, x, y + 11, black);
+  renderer.drawLine(x + 6, y + 6, x + 1, y + 11, black);
+}
+
+void drawListRow(const GfxRenderer& renderer, const Rect& rowRect, const ListRowSpec& spec) {
+  if (rowRect.width <= 0 || rowRect.height <= 0) return;
+  constexpr int kRowPadX = 12;
+  constexpr int kValGap = 10;
+
+  if (spec.drawTopDivider) {
+    renderer.fillRect(rowRect.x + kRowPadX, rowRect.y, std::max(0, rowRect.width - 2 * kRowPadX), 1, true);
+  }
+  if (spec.focused) {
+    renderer.drawRoundedRect(rowRect.x + 4, rowRect.y + 2, std::max(0, rowRect.width - 8),
+                             std::max(0, rowRect.height - 4), 2, 8, true);
+  }
+
+  int rightX = rowRect.x + rowRect.width - kRowPadX;
+  const int midY = rowRect.y + rowRect.height / 2;
+  if (spec.isToggle) {
+    rightX -= kToggleWidth;
+    drawTogglePill(renderer, rightX, midY - kToggleHeight / 2, spec.toggleOn);
+    rightX -= kValGap;
+  } else {
+    if (spec.chevron) {
+      rightX -= 7;
+      drawChevronRight(renderer, rightX, midY - 6, true);
+      rightX -= kValGap;
+    }
+    if (spec.checked) {
+      rightX -= kCheckBadgeSize;
+      drawCheckBadge(renderer, rightX, midY - kCheckBadgeSize / 2);
+      rightX -= kValGap;
+    }
+  }
+
+  const int leftX = rowRect.x + kRowPadX;
+  int availW = std::max(0, rightX - leftX);
+  const bool labelBold = spec.focused || spec.checked;
+  const bool hasValue = !spec.isToggle && !spec.checked && spec.value != nullptr && spec.value[0] != '\0';
+  if (hasValue && availW > 0) {
+    const auto labelStyle = labelBold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+    const int labelFullW =
+        spec.label != nullptr ? renderer.getTextWidth(spec.labelFontId, spec.label, labelStyle) : 0;
+    const int valFullW = renderer.getTextWidth(spec.valueFontId, spec.value, EpdFontFamily::REGULAR);
+    const int usableW = std::max(0, availW - kValGap);
+    const int minLabelShare = usableW * 55 / 100;
+    const int maxValW = std::min(valFullW, std::max(usableW - std::min(labelFullW, minLabelShare), usableW / 3));
+    const int drawnValW = std::min(valFullW, maxValW);
+    const int valX = rightX - drawnValW;
+    const int valY = rowRect.y + (rowRect.height - renderer.getLineHeight(spec.valueFontId)) / 2;
+    drawFittedText(renderer, spec.valueFontId, valX, valY, spec.value, maxValW, false, true);
+    availW = std::max(0, valX - kValGap - leftX);
+  }
+
+  if (spec.label != nullptr && spec.label[0] != '\0' && availW > 0) {
+    const int labelY = rowRect.y + (rowRect.height - renderer.getLineHeight(spec.labelFontId)) / 2;
+    drawFittedText(renderer, spec.labelFontId, leftX, labelY, spec.label, availW, labelBold, true);
+  }
+
+  if (!spec.enabled && rowRect.width > 4 && rowRect.height > 2) {
+    namespace fui = freeink::ui;
+    static constexpr uint8_t dimMask[] = {0x80, 0x40};
+    fui::GfxRendererTarget target(renderer);
+    target.bitmap(fui::Rect{static_cast<int16_t>(rowRect.x + 2), static_cast<int16_t>(rowRect.y + 1),
+                            static_cast<int16_t>(rowRect.width - 4), static_cast<int16_t>(rowRect.height - 2)},
+                  fui::BitmapRef{dimMask, 2, 2, fui::BitmapFormat::BW1}, fui::BitmapMode::Tile,
+                  fui::Paint::solid(fui::Color::White));
+  }
+}
+
 void drawBatteryIcon(const GfxRenderer& renderer, const int x, const int y, const uint8_t pct, const bool charging) {
   renderer.fillRoundedRect(x, y, kBatteryBodyWidth, kBatteryHeight, 2, Color::White);
   renderer.drawRoundedRect(x, y, kBatteryBodyWidth, kBatteryHeight, 1, 2, true);

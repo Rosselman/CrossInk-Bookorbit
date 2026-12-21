@@ -43,11 +43,28 @@ constexpr int kBatteryHeight = 11;
 constexpr int kBatteryNubWidth = 2;
 constexpr int kBatteryNubHeight = 5;
 constexpr int kBatteryTotalWidth = kBatteryBodyWidth + kBatteryNubWidth;
+constexpr int kToggleWidth = 42;
+constexpr int kToggleHeight = 22;
+constexpr int kCheckBadgeSize = 20;
 
 struct SheetMetrics {
   Rect sheetRect{0, 0, 0, 0};
   Rect contentRect{0, 0, 0, 0};
   Rect grabberHitRect{0, 0, 0, 0};
+};
+
+struct ListRowSpec {
+  const char* label = nullptr;
+  const char* value = nullptr;
+  int labelFontId = UI_10_FONT_ID;
+  int valueFontId = SMALL_FONT_ID;
+  bool isToggle = false;
+  bool toggleOn = false;
+  bool checked = false;
+  bool chevron = false;
+  bool enabled = true;
+  bool focused = false;
+  bool drawTopDivider = false;
 };
 
 struct StatusClusterSpec {
@@ -97,6 +114,10 @@ void drawSegmentedControl(const GfxRenderer& renderer, const Rect& rect, const c
 
 void drawSlider(const GfxRenderer& renderer, const Rect& rect, int value, int maxVal, bool enabled = true);
 
+void drawTogglePill(const GfxRenderer& renderer, int x, int y, bool on);
+void drawCheckBadge(const GfxRenderer& renderer, int x, int y);
+void drawChevronRight(const GfxRenderer& renderer, int x, int y, bool black = true);
+void drawListRow(const GfxRenderer& renderer, const Rect& rowRect, const ListRowSpec& spec);
 void drawBatteryIcon(const GfxRenderer& renderer, int x, int y, uint8_t pct, bool charging);
 
 // Shared BookOrbit top-bar status cluster anchor so Home and global headers align identically.
