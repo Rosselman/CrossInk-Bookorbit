@@ -1,0 +1,174 @@
+name: Upstream Release Watch
+
+on:
+  schedule:
+    - cron: "17 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch-upstream:
+    if: github.repository == 'Rosselman/CrossInk-Bookorbit'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check latest upstream release
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          RESP_FILE="$(mktemp)"
+          trap 'rm -f "$RESP_FILE"' EXIT
+
+          HTTP_CODE="$(curl -sS -o "$RESP_FILE" -w '%{http_code}' \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/agosez/CrossInk-Bookorbit/releases/latest")"
+
+          if [ "$HTTP_CODE" = "404" ]; then
+            echo "No published upstream release found."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HTTP_CODE" != "200" ]; then
+            echo "Unexpected HTTP status from upstream releases API: $HTTP_CODE"
+            cat "$RESP_FILE"
+            exit 1
+          fi
+
+          TAG_NAME="$(jq -r '.tag_name // empty' "$RESP_FILE")"
+          HTML_URL="$(jq -r '.html_url // empty' "$RESP_FILE")"
+          PUBLISHED_AT="$(jq -r '.published_at // empty' "$RESP_FILE")"
+          if [ -z "$TAG_NAME" ]; then
+            echo "Upstream release payload missing tag_name."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          jq -r '.body // ""' "$RESP_FILE" > "${RUNNER_TEMP}/upstream-notes.md"
+          {
+            echo "found=true"
+            echo "tag_name=${TAG_NAME}"
+            echo "html_url=${HTML_URL}"
+            echo "published_at=${PUBLISHED_AT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Fetch upstream tags and check rebase status
+        id: check
+        if: steps.upstream.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/agosez/CrossInk-Bookorbit.git || true
+          git fetch --tags upstream
+
+          if ! git rev-parse --verify "refs/tags/${UPSTREAM_TAG}^{commit}" >/dev/null 2>&1; then
+            echo "Tag refs/tags/${UPSTREAM_TAG} not found after fetching upstream tags."
+            echo "should_notify=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git merge-base --is-ancestor "refs/tags/${UPSTREAM_TAG}^{commit}" HEAD; then
+            echo "Already rebased onto ${UPSTREAM_TAG}"
+            echo "should_notify=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          EXISTING_COUNT="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state all \
+            --search "[Upstream Release] ${UPSTREAM_TAG} in:title" \
+            --json number --jq 'length')"
+          if [ "${EXISTING_COUNT}" -gt 0 ]; then
+            echo "Issue already exists for ${UPSTREAM_TAG}"
+            echo "should_notify=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "should_notify=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run ephemeral dry-run rebase and open issue
+        if: steps.upstream.outputs.found == 'true' && steps.check.outputs.should_notify == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag_name }}
+          UPSTREAM_URL: ${{ steps.upstream.outputs.html_url }}
+          PUBLISHED_AT: ${{ steps.upstream.outputs.published_at }}
+        run: |
+          set -euo pipefail
+          BASE_SHA="$(git merge-base HEAD "refs/tags/${UPSTREAM_TAG}^{commit}")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -b dry-run-rebase
+          if git rebase --onto "refs/tags/${UPSTREAM_TAG}^{commit}" "$BASE_SHA" dry-run-rebase; then
+            REBASE_STATUS="✅ Clean dry-run rebase — all fork commits applied cleanly onto \`${UPSTREAM_TAG}\`."
+            CONFLICTS=""
+          else
+            CONFLICT_FILES="$(git diff --name-only --diff-filter=U | sed 's/^/- `/;s/$/`/')"
+            REBASE_STATUS="⚠️ Conflict detected during dry-run rebase onto \`${UPSTREAM_TAG}\`."
+            CONFLICTS="$CONFLICT_FILES"
+            git rebase --abort || true
+          fi
+
+          if [[ "$UPSTREAM_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)\+bookorbit\.([0-9]+)$ ]]; then
+            BASE_VER="${BASH_REMATCH[1]}"
+            UPSTREAM_N="${BASH_REMATCH[2]}"
+            SUGGESTED_VERSION="${BASE_VER}+bookorbit.$((UPSTREAM_N * 100 + 1))-orbit"
+          else
+            SUGGESTED_VERSION="<X.Y.Z>+bookorbit.<N*100+1>-orbit"
+          fi
+
+          BODY_FILE="${RUNNER_TEMP}/issue-body.md"
+          {
+            echo "## Upstream Release: [\`${UPSTREAM_TAG}\`](${UPSTREAM_URL})"
+            echo ""
+            if [ -n "$PUBLISHED_AT" ]; then
+              echo "- **Published:** ${PUBLISHED_AT}"
+            fi
+            echo "- **Merge base:** \`${BASE_SHA}\`"
+            echo "- **Suggested fork version:** \`${SUGGESTED_VERSION}\`"
+            echo ""
+            echo "### Dry-Run Rebase Verdict"
+            echo ""
+            echo "${REBASE_STATUS}"
+            if [ -n "$CONFLICTS" ]; then
+              echo ""
+              echo "**Conflicting files:**"
+              echo "${CONFLICTS}"
+            fi
+            echo ""
+            echo "### Upstream Release Notes"
+            echo ""
+            if [ -s "${RUNNER_TEMP}/upstream-notes.md" ]; then
+              cat "${RUNNER_TEMP}/upstream-notes.md"
+            else
+              echo "_No release notes provided._"
+            fi
+            echo ""
+            echo "### Local Rebase & Release Commands"
+            echo ""
+            echo '```bash'
+            echo "git fetch --tags upstream"
+            echo "BASE_SHA=\$(git merge-base HEAD refs/tags/${UPSTREAM_TAG}^{commit})"
+            echo "git rebase --onto refs/tags/${UPSTREAM_TAG}^{commit} \"\$BASE_SHA\" feat/orbit-ui-cohesion"
+            echo "# Bump [crossink] version in platformio.ini to: ${SUGGESTED_VERSION}"
+            echo "# Commit the version bump, then verify with: pio run -e x4-pro"
+            echo "git tag -a v${SUGGESTED_VERSION} -m \"CrossInk-Bookorbit fork release v${SUGGESTED_VERSION}\""
+            echo "git push --force-with-lease origin HEAD:refs/heads/main feat/orbit-ui-cohesion"
+            echo "git push origin v${SUGGESTED_VERSION}"
+            echo '```'
+          } > "$BODY_FILE"
+
+          gh issue create \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "[Upstream Release] ${UPSTREAM_TAG} available on agosez/CrossInk-Bookorbit" \
+            --body-file "$BODY_FILE"
