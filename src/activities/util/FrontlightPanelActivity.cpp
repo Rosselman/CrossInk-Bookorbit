@@ -893,7 +893,7 @@ void FrontlightPanelActivity::buildOrbitPanelScreen(UiApp::ScreenType& screen) {
                         ACTION_BRIGHTNESS_STEP);
     cy += sliderRowH;
 
-    if (warmthRows > 0) {
+    if (Frontlight.hasColorTemperature()) {
       cy += gap;
       snprintf(line, sizeof(line), "%s  %u%%", tr(STR_WARMTH), static_cast<unsigned>(warmth));
       OrbitTheme::drawFittedText(renderer, UI_10_FONT_ID, cardInnerX, cy, line, cardInnerW, true, true);

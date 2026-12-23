@@ -1463,25 +1463,30 @@ void BaseTheme::drawOptionPopup(const GfxRenderer& renderer, const char* title, 
       // The dialog stops at the screen's margins: a longer label, such as a BookOrbit
       // collection's name, ends in an ellipsis instead of running over the frame.
       const int maxTextW = std::max(1, itemRectW - selectionHPadding * 2);
-      char fittedBuf[128];
-      std::string fitted;
+      const auto drawOptionLabel = [&](const char* text) {
+        const int textW = renderer.getTextWidth(optionFontId, text, style);
+        const int textY = itemY + (rowHeight - optionLineHeight) / 2;
+        const int textX = itemRectX + (itemRectW - textW) / 2;
+        // Unselected items: text is dark (invert=true means draw on white bg).
+        // Selected on dark bg: text must be white (invert=false).
+        // Selected on light bg: text stays dark (invert=true).
+        const bool invertText = disabled || (orbit ? true : (selected ? metrics.optionPopupSelectionLight : true));
+        renderer.drawText(optionFontId, textX, textY, text, invertText, style);
+        // Mark unavailable actions without shading their row like a selection.
+        if (disabled) {
+          renderer.drawLine(textX, textY + optionLineHeight / 2, textX + textW, textY + optionLineHeight / 2);
+        }
+      };
       if (orbit) {
-        labelText = OrbitTheme::fitText(renderer, optionFontId, labelText, maxTextW, fittedBuf, sizeof(fittedBuf),
-                                        style == EpdFontFamily::BOLD);
+        char fittedBuf[128];
+        drawOptionLabel(OrbitTheme::fitText(renderer, optionFontId, labelText, maxTextW, fittedBuf, sizeof(fittedBuf),
+                                            style == EpdFontFamily::BOLD));
       } else if (renderer.getTextWidth(optionFontId, labelText, style) > maxTextW) {
-        fitted = renderer.truncatedText(optionFontId, labelText, maxTextW, style);
-        labelText = fitted.c_str();
+        const std::string fitted = renderer.truncatedText(optionFontId, labelText, maxTextW, style);
+        drawOptionLabel(fitted.c_str());
+      } else {
+        drawOptionLabel(labelText);
       }
-      const int textW = renderer.getTextWidth(optionFontId, labelText, style);
-      const int textY = itemY + (rowHeight - optionLineHeight) / 2;
-      const int textX = itemRectX + (itemRectW - textW) / 2;
-      // Unselected items: text is dark (invert=true means draw on white bg).
-      // Selected on dark bg: text must be white (invert=false).
-      // Selected on light bg: text stays dark (invert=true).
-      const bool invertText = disabled || (orbit ? true : (selected ? metrics.optionPopupSelectionLight : true));
-      renderer.drawText(optionFontId, textX, textY, labelText, invertText, style);
-      // Mark unavailable actions without shading their row like a selection.
-      if (disabled) renderer.drawLine(textX, textY + optionLineHeight / 2, textX + textW, textY + optionLineHeight / 2);
     }
   }
 

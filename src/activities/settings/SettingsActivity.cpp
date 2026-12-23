@@ -1948,17 +1948,18 @@ void SettingsActivity::buildSettingsScreen(UiApp::ScreenType& screen) {
         screen.toggleRow(toggle);
       } else {
         const std::string value = settingValueText(setting);
-        char fittedBuf[128];
         if (OrbitTheme::isActive() && !value.empty()) {
+          char fittedBuf[128];
           const int contentW = std::max(1, screen.body().width - 2 * metrics.listSidePadding - 18);
           const int labelW = renderer.getTextWidth(uiScaleSpec().bodyFontId, row.label);
           const int maxValW = std::max(contentW / 3, contentW - std::min(labelW, contentW * 55 / 100));
           row.value = OrbitTheme::fitText(renderer, uiScaleSpec().bodyFontId, value.c_str(), maxValW, fittedBuf,
                                           sizeof(fittedBuf));
+          screen.settingRow(row);
         } else {
           row.value = value.c_str();
+          screen.settingRow(row);
         }
-        screen.settingRow(row);
       }
     }
     return;

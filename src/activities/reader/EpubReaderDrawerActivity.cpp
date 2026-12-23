@@ -1268,8 +1268,8 @@ void EpubReaderDrawerActivity::buildDrawer(UiApp::ScreenType& screen) {
 #endif
   int16_t buttonHeaderHeight = 0;
   if (buttonDevice) {
-    const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
-    const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput, safe);
+    const Rect buttonSafe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+    const auto header = TouchHeaderBackButton::headerRect(renderer, mappedInput, buttonSafe);
     const int summaryHeight = ReaderBookSummary::height(renderer, chapterTitle.c_str());
     buttonHeaderHeight =
         static_cast<int16_t>(std::max(0, header.y + header.height + summaryHeight - screen.contentRect().y));
