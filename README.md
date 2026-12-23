@@ -4,7 +4,7 @@
 >
 > - **Upstream Parity:** All firmware features, EPUB layout/caching, BookOrbit sync protocols, settings schemas, and `.crossink` language-pack compatibility remain identical to upstream [`agosez/CrossInk-Bookorbit`](https://github.com/agosez/CrossInk-Bookorbit).
 > - **Only Difference — Full `BookOrbit` Theme Cohesion:** Extends `Settings → Display → UI Theme → BookOrbit` beyond the Home dashboard across the top frontlight/quick-settings drawer, bottom EPUB reader drawer, global headers, reader status-bar battery and progress glyphs, lists/popups, dictionary modal, reading stats Bento view, and sync cards. All other UI themes render stock upstream chrome.
-> - **OTA & Releases:** `Check for Updates` targets this fork's GitHub Releases (providing prebuilt `firmware-x4-pro.bin` images for the Xteink X4 Pro) so OTA updates keep the extended theme intact. Please verify any non-theme bug on upstream [`agosez/CrossInk-Bookorbit`](https://github.com/agosez/CrossInk-Bookorbit) before reporting it upstream.
+> - **OTA & Releases:** `Check for Updates` targets this fork's GitHub Releases (providing prebuilt firmware images for all supported `CrossInk-Bookorbit` targets: Xteink X3, X4, X4 Pro, X4 Classic, Seeed reTerminal Sticky, BOOX Picco via USB, and EEGO Reader A4 / A4 Lite) so OTA updates keep the extended theme intact. Note that `UI_THEME::BOOKORBIT` visual extensions are hardware-tested on the Xteink X4 Pro. Please verify any non-theme bug on upstream [`agosez/CrossInk-Bookorbit`](https://github.com/agosez/CrossInk-Bookorbit) before reporting it upstream.
 
 ---
 
