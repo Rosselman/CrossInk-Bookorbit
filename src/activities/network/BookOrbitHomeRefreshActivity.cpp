@@ -92,10 +92,15 @@ void BookOrbitHomeRefreshActivity::runRefresh() {
   sdFontSystem.releaseForNetwork(renderer);
   showStep(State::Refreshing);
 
-  // The snapshot's age and the reading days depend on the date. WifiSelectionActivity has
-  // just set the system clock on a board without a clock chip; a board with one only asks
-  // NTP once, so its system clock is set here.
-  if (halClock.isAvailable()) halClock.syncSystemTimeFromNTP();
+  // The snapshot's age and the reading days depend on the date. WifiSelectionActivity only
+  // writes the hardware RTC once, so sync both system time and RTC here; otherwise a stale
+  // RTC epoch overwrites time(nullptr) on silentRestart() below.
+  const bool clockSynced = halClock.isAvailable() ? halClock.syncFromNTP() : halClock.syncSystemTimeFromNTP();
+  if (clockSynced && halClock.isAvailable() && (!SETTINGS.clockHasBeenSynced || !SETTINGS.clockDateHasBeenSynced)) {
+    SETTINGS.clockHasBeenSynced = 1;
+    SETTINGS.clockDateHasBeenSynced = 1;
+    SETTINGS.saveToFile();
+  }
   WallClock::checkpoint();
 
   // On the heap: the loop task's stack holds the TLS session.

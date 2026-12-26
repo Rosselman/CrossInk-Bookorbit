@@ -49,7 +49,7 @@ struct Preferences {
   void end() {}
 };
 ''',
-    "Logging.h": '#pragma once\n#define LOG_DBG(...) ((void)0)\n#define LOG_ERR(...) ((void)0)\n',
+    "Logging.h": '#pragma once\n#define LOG_DBG(...) ((void)0)\n#define LOG_INF(...) ((void)0)\n#define LOG_ERR(...) ((void)0)\n',
     "esp_netif.h": r'''
 #pragma once
 #include <Arduino.h>
@@ -218,4 +218,111 @@ if __name__ == "__main__":
             "-o", str(work / "check"),
         ], check=True)
         subprocess.run([str(work / "check")], check=True)
-    print("TrustedTime clock and timezone checks passed")
+
+        # Deterministic poisoned-RTC (+3h) -> SNTP downward re-anchor -> reboot cycle test.
+        (work / "reanchor_check.cpp").write_text(r'''
+#include <cassert>
+#include <cstdint>
+#include <ctime>
+#include <sys/time.h>
+
+namespace simclock {
+inline time_t now = 1798243200;       // 2026-12-26 00:00:00 UTC (true UTC)
+inline time_t sntpTarget = 0;         // when > 0, sync wait moves clock here
+inline time_t rtc = now + 10800;      // BM8563 poisoned +3h ahead of UTC
+}  // namespace simclock
+
+inline time_t simTime(time_t* out) {
+  if (out) *out = simclock::now;
+  return simclock::now;
+}
+inline int simSetTime(const timeval* tv, const void*) {
+  simclock::now = tv->tv_sec;
+  return 0;
+}
+
+#include <Arduino.h>
+#include <Preferences.h>
+#include <esp_netif.h>
+#include <esp_netif_sntp.h>
+#include <esp_sntp.h>
+#undef settimeofday
+#define time simTime
+#define settimeofday simSetTime
+inline int simSntpWait(unsigned long ms) {
+  ticks += ms;
+  if (completed) {
+    if (simclock::sntpTarget != 0) simclock::now = simclock::sntpTarget;
+    assert(syncCallback);
+    syncCallback(nullptr);
+  }
+  return completed ? ESP_OK : -1;
+}
+#define esp_netif_sntp_sync_wait simSntpWait
+#include "TrustedTime.cpp"
+#undef esp_netif_sntp_sync_wait
+#undef settimeofday
+#undef time
+
+int main() {
+  const int64_t tUtc = 1798243200LL;
+  storedFloor = 0;
+
+  // 1. Cold boot with a +3h fast BM8563 RTC latches floor to T_utc + 10800.
+  simclock::now = 0;
+  simclock::rtc = tUtc + 10800;
+  trustedtime::adopt(simclock::rtc);
+  trustedtime::init();
+  assert(simclock::now == tUtc + 10800);
+  assert(storedFloor == tUtc + 10800);
+  assert(trustedtime::trustedNow() == tUtc + 10800);
+
+  // 2. Failed SNTP must NOT lower the persisted or in-RAM floor.
+  completed = false;
+  simclock::sntpTarget = tUtc + 20;
+  assert(!trustedtime::syncNow(200));
+  assert(storedFloor == tUtc + 10800);
+  assert(trustedtime::trustedNow() == tUtc + 10800);
+
+  // 3. Out-of-range SNTP completions must NOT overwrite a valid floor.
+  completed = true;
+  simclock::sntpTarget = 1000;
+  assert(trustedtime::syncNow(200));
+  assert(storedFloor == tUtc + 10800);
+  simclock::sntpTarget = 4102444800LL;  // MAX_VALID_EPOCH (exclusive)
+  assert(trustedtime::syncNow(200));
+  assert(storedFloor == tUtc + 10800);
+
+  // 4. Authoritative SNTP completion at T_utc + 30 re-anchors both NVS and RAM floors downward.
+  completed = true;
+  simclock::sntpTarget = tUtc + 30;
+  assert(trustedtime::syncNow(200));
+  assert(simclock::now == tUtc + 30);
+  assert(storedFloor == tUtc + 30);
+  assert(trustedtime::trustedNow() == tUtc + 30);
+
+  // Snapshot generated right after sync: generatedAt = T_utc + 30.
+  const int64_t generatedAt = simclock::now;
+  // HalClock::syncFromNTP() writes the corrected UTC epoch to BM8563.
+  simclock::rtc = simclock::now;
+
+  // 5. Simulate silentRestart() 2 seconds later: clock stays at T_utc + 32 (NOT +10800!).
+  simclock::now = 0;
+  simclock::rtc += 2;
+  trustedtime::adopt(simclock::rtc);
+  trustedtime::init();
+  assert(simclock::now == tUtc + 32);
+  assert(storedFloor == tUtc + 30);  // within MIN_ADVANCE_SECS wear guard
+  assert(simclock::now - generatedAt == 2);
+  assert((simclock::now - generatedAt) / 60 == 0);  // "0 min ago", not "3h ago"
+  return 0;
+}
+''')
+        subprocess.run([
+            "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            f"-I{work}", f"-I{ROOT / 'lib/TrustedTime'}",
+            str(work / "reanchor_check.cpp"),
+            "-o", str(work / "reanchor_check"),
+        ], check=True)
+        subprocess.run([str(work / "reanchor_check")], check=True)
+    print("TrustedTime clock, timezone, and SNTP re-anchor checks passed")
