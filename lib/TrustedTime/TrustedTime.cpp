@@ -141,9 +141,31 @@ void init() {
 void note() {
   std::lock_guard<std::mutex> lock(persistedFloorLock);
   const int64_t now = static_cast<int64_t>(time(nullptr));
-  if (now < MIN_VALID_EPOCH) return;
+  if (now < MIN_VALID_EPOCH || now >= MAX_VALID_EPOCH) return;
   raiseFloor(now);
   if (now - readFloor() >= MIN_ADVANCE_SECS) writeFloor(now);
+}
+
+// Re-anchor both the in-RAM and persisted NVS floor to an authoritative SNTP
+// completion, including downward corrections if a poisoned RTC epoch had
+// ratcheted the floor into the future.
+void reanchor() {
+  std::lock_guard<std::mutex> lock(persistedFloorLock);
+  const int64_t now = static_cast<int64_t>(time(nullptr));
+  if (now < MIN_VALID_EPOCH || now >= MAX_VALID_EPOCH) return;
+  const int64_t previous = readFloor();
+  portENTER_CRITICAL(&ramFloorLock);
+  const int64_t prevRam = ramFloor;
+  ramFloor = now;
+  portEXIT_CRITICAL(&ramFloorLock);
+  if (previous >= MIN_VALID_EPOCH && now < previous) {
+    LOG_INF("TIME", "Floor re-anchored downward by SNTP: %lld -> %lld", static_cast<long long>(previous),
+            static_cast<long long>(now));
+  } else if (prevRam >= MIN_VALID_EPOCH && now < prevRam) {
+    LOG_INF("TIME", "RAM floor re-anchored downward by SNTP: %lld -> %lld", static_cast<long long>(prevRam),
+            static_cast<long long>(now));
+  }
+  writeFloor(now);
 }
 
 void adopt(const int64_t epoch) {
@@ -203,7 +225,7 @@ bool syncNow(const uint32_t timeoutMs) {
     LOG_ERR("TIME", "NTP sync failed: sync=%s DNS=%s", esp_err_to_name(syncResult), esp_err_to_name(clearResult));
     return false;
   }
-  note();
+  reanchor();
   return true;
 #else
   // configureSntp() (configTzTime) restarts SNTP if already running.
@@ -213,7 +235,7 @@ bool syncNow(const uint32_t timeoutMs) {
     delay(100);
   }
   const bool synced = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
-  if (synced) note();
+  if (synced) reanchor();
   return synced;
 #endif
 }

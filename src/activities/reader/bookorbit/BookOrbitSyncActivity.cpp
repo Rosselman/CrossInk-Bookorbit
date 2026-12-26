@@ -58,8 +58,13 @@ namespace {
 // used to carry hand-rolled copies of that discipline.
 void syncTimeWithNTP() {
 #ifndef SIMULATOR
-  if (!halClock.syncSystemTimeFromNTP()) {
+  const bool synced = halClock.isAvailable() ? halClock.syncFromNTP() : halClock.syncSystemTimeFromNTP();
+  if (!synced) {
     LOG_DBG("BookOrbit", "NTP sync unavailable, using fallback");
+  } else if (halClock.isAvailable() && (!SETTINGS.clockHasBeenSynced || !SETTINGS.clockDateHasBeenSynced)) {
+    SETTINGS.clockHasBeenSynced = 1;
+    SETTINGS.clockDateHasBeenSynced = 1;
+    SETTINGS.saveToFile();
   }
 #endif
 }
